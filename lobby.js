@@ -19,6 +19,7 @@ const lobby = window.lobby = {name:null, id:null, people:() => [], call(){}, sub
   let ME = store('mm.me'); if(!ME){ ME = Math.random().toString(36).slice(2, 10); store('mm.me', ME); }   // 내 채팅 구분용: 브라우저마다 고정
   firebase.initializeApp({databaseURL: DB_URL});
   const R = firebase.database().ref('rooms/' + KEY), TS = firebase.database.ServerValue.TIMESTAMP;
+  lobby.R = R;
 
   const askName = () => {
     gate(`<p>닉네임 정하고 들어와요</p><button class="btn installBtn" ${window.installEv ? '' : 'hidden'}>📌 바탕화면에 아이콘 만들기</button><form id="nmF" class="row"><input id="nm" maxlength="12" value="${esc(store('mm.name') || '')}" placeholder="닉네임" autocomplete="off" style="background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit"><button class="btn primary">입장</button></form>`);

@@ -430,15 +430,52 @@ function hostOpen(cb){
     hostPeer.on('connection', hostAttach);
     hostPeer.on('error', e => netMsg('연결 오류: ' + e.type));
   }
-  hostPeer.on('open', id => { hostId = id; cb(id); });
+  hostPeer.on('open', id => {
+    hostId = id; cb(id);
+    // 우회 연결로 들어오는 손님 받기
+    const R = window.lobby?.R; if(!R) return;
+    R.child('rj/' + id).on('child_added', s => {
+      R.child(`rj/${id}/${s.key}`).onDisconnect().remove();
+      const c = fbConn(R, id, s.key, 'up', 'down'); hostAttach(c); c.open = true; c.fire('open');
+    });
+  });
 }
-// 방 들어가기(손님)
+// 우회 연결: 직접 연결(WebRTC)이 막힌 네트워크용. Firebase DB를 우편함처럼 써서 PeerJS 연결과 똑같이 open/send/on/close
+// rooms/열쇠/rj/<방>/<손님id> = 연결 표시(지워지면 끊김), relay/<방>/<손님id>/{up: 손님→방장, down: 방장→손님}
+// ponytail: 직접 연결보다 느림(왕복 0.1~0.3초). 무료 한도(동시 100명·월 10GB)면 친구끼리는 충분
+function fbConn(R, room, id, inBox, outBox){
+  const ev = {}, base = R.child(`relay/${room}/${id}`), reg = R.child(`rj/${room}/${id}`);
+  let seen = false;
+  const c = {open:false, on(k, f){ ev[k] = f; return c; }, fire: k => ev[k]?.(),
+    send: m => { if(!c.dead) base.child(outBox).push(JSON.stringify(m)); },
+    close(){ if(c.dead) return; c.dead = true; c.open = false; base.child(inBox).off(); reg.off(); reg.remove(); base.remove(); ev.close?.(); }};
+  base.child(inBox).on('child_added', s => { s.ref.remove(); let m; try { m = JSON.parse(s.val()); } catch { return; } ev.data?.(m); });
+  reg.on('value', s => { if(s.exists()) seen = true; else if(seen) c.close(); });
+  return c;
+}
+// 방 들어가기(손님): 직접 연결 먼저, 5초 안에 안 되면 우회 연결
 function guestJoin(room){
   if(online) return netMsg('이미 다른 사람과 연결돼 있어요.');
   netMsg('방에 연결 중…');
+  let conn = null, gone = false;
   const peer = guestPeer = new Peer();
-  peer.on('open', () => guestAttach(peer.connect(room, {reliable:true})));
-  peer.on('error', e => netMsg(e.type==='peer-unavailable' ? '방이 없어요. 부른 사람이 창을 닫았나 봐요.' : '연결 오류: ' + e.type));
+  const slow = setTimeout(() => {
+    if(online || gone) return;
+    if(conn){ conn.left = true; conn.close(); }
+    peer.destroy(); if(guestPeer === peer) guestPeer = null;
+    relayJoin(room);
+  }, 5000);
+  peer.on('open', () => { conn = peer.connect(room, {reliable:true}); conn.on('open', () => clearTimeout(slow)); guestAttach(conn); });
+  peer.on('error', e => { if(e.type === 'peer-unavailable'){ gone = true; clearTimeout(slow); netMsg('방이 없어요. 부른 사람이 창을 닫았나 봐요.'); } });
+}
+function relayJoin(room){
+  const R = window.lobby?.R; if(!R) return netMsg('연결이 안 돼요. 새로고침 후 다시 해 주세요.');
+  netMsg('방에 연결 중… (우회 연결)');
+  const id = Math.random().toString(36).slice(2, 10), reg = R.child(`rj/${room}/${id}`);
+  reg.onDisconnect().remove(); R.child(`relay/${room}/${id}`).onDisconnect().remove();
+  const conn = fbConn(R, room, id, 'down', 'up');
+  guestAttach(conn); reg.set(Date.now()); conn.open = true;
+  setTimeout(() => { if(!online && !conn.dead){ conn.left = true; conn.close(); netMsg('방이 없어요. 부른 사람이 창을 닫았나 봐요.'); } }, 12000);
 }
 
 /* ---------- 시작 화면: 🤖 AI랑 / 👥 친구랑 → 설정 → 시작 ---------- */

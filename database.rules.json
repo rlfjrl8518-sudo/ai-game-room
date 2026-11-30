@@ -37,6 +37,34 @@
         },
         "$other": {
           ".validate": false
+        },
+        "rj": {
+          "$room": {
+            "$c": {
+              ".write": true,
+              ".validate": "newData.isNumber()"
+            }
+          }
+        },
+        "relay": {
+          "$room": {
+            "$c": {
+              ".write": true,
+              "up": {
+                "$m": {
+                  ".validate": "newData.isString() && newData.val().length <= 60000"
+                }
+              },
+              "down": {
+                "$m": {
+                  ".validate": "newData.isString() && newData.val().length <= 60000"
+                }
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
         }
       }
     }
