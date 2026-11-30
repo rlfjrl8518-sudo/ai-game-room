@@ -333,7 +333,7 @@ const fpCv = $('#fpGl'), fpHud = $('#fpHud'), fpH = fpHud.getContext('2d');
 let G = null, fpMeI = 0, fpYaw = 0, fpPitch = 0, fpLife = -1, fpCounted = false, fpSendT = 0, fpEvBuf = [], fpRemote = [];
 let fpLoopOn = false, fpLast = 0, fpAcc = 0, fpPrev = null;
 const fpMouse = {l:0, r:0}, fpT = {w:0, l:0, d:0}, fpPerf = {n:0, ms:0};
-const fx = {tr:[], dmg:[], feed:[], hm:0, hk:0, km:null, hurt:0, kick:0, mf:0, rl:0, sw:0, ammo:30, swd:0, amp:0, wk:0};
+const fx = {tr:[], dmg:[], feed:[], hm:0, hk:0, km:null, hurt:0, kick:0, mf:0, rl:0, sw:0, ammo:30, swd:0, amp:0, wk:0, pt:[], dc:[], swx:0, swy:0, land:0, pvy:0, wt:0};
 const fpSegCb = () => { if(online && !online.host){ fpSyncSegs(G?.cfg); return; } fpNew(); };
 const fpMode = seg($('#fpMode'), fpSegCb), fpMap = seg($('#fpMap'), fpSegCb), fpSize = seg($('#fpSize'), fpSegCb), fpLvl = seg($('#fpLvl'), fpSegCb);
 const fpSeat = () => online ? online.seat : 0;
@@ -359,7 +359,7 @@ function fpBegin(cfg, roster){
   G = fpNewGame(cfg, roster); fpSyncSegs(cfg);
   fpMeI = Math.max(0, G.P.findIndex(p => p.seat === fpSeat()));
   fpLife = -1; fpCounted = false; fpEvBuf = []; fpRemote = [];
-  Object.assign(fx, {tr:[], dmg:[], feed:[], hm:0, hk:0, km:null, hurt:0, kick:0, mf:0, rl:0, sw:0});
+  Object.assign(fx, {tr:[], dmg:[], feed:[], hm:0, hk:0, km:null, hurt:0, kick:0, mf:0, rl:0, sw:0, pt:[], dc:[]});
   fpUpdate();
 }
 const fpInput = () => ({f:keys.has('KeyW')|0, b:keys.has('KeyS')|0, l:keys.has('KeyA')|0, r:keys.has('KeyD')|0, walk:(keys.has('ShiftLeft') || keys.has('ShiftRight'))|0, jump:keys.has('Space')|0,
@@ -425,11 +425,13 @@ mhandlers.fps = m => {
 };
 function fpEvents(evs){   // 맞힘 표시·피격 방향·킬 로그 (방장은 시뮬에서, 손님은 받은 걸로)
   for(const e of evs){
-    if(e[0] === 's') fx.tr.push({i:e[1], x:e[2]/10, y:e[3]/10, z:e[4]/10, t:5});
+    if(e[0] === 's'){ fx.tr.push({i:e[1], x:e[2]/10, y:e[3]/10, z:e[4]/10, t:5}); fpImpact(e[2]/10, e[3]/10, e[4]/10); }
     else if(e[0] === 'h'){
+      const v = G.P[e[2]]; fpBurst(v.x, v.y + 1.25, v.z, 7, [fpRGB(TEAM[v.team]), [1,.95,.6]], .04, 2.4, .4);   // 맞으면 팀색 별가루
       if(e[1] === fpMeI) fx.hm = 10;
       if(e[2] === fpMeI){ const a = G.P[e[1]]; fx.dmg.push({x:a.x, z:a.z, t:70}); fx.hurt = 1; }
     } else if(e[0] === 'k'){
+      const v = G.P[e[2]]; fpBurst(v.x, v.y + 1, v.z, 14, [fpRGB(TEAM[v.team]), FP_SKIN, [.3,.3,.32]], .07, 3, 1.6);   // 쓰러지며 블록 조각
       fx.feed.unshift({k:e[1], v:e[2], w:e[3], hd:e[4], t:360}); fx.feed.length = Math.min(fx.feed.length, 5);
       if(e[1] === fpMeI){ fx.hm = fx.hk = 16; fx.km = {n:fpName(e[2]), hd:e[4], w:e[3], t:90}; }
       fpUpdate();
@@ -487,8 +489,8 @@ addEventListener('keydown', e => {   // 코어가 안 막는 키 (Tab 포커스 
 });
 
 // ---------- WebGL ----------
-const gl = fpCv.getContext('webgl', {antialias:false});
-let fpVbo = null, fpDyn = null, fpMeshOf = null, fpMeshN = 0, uM, uF, uFD;
+const gl = fpCv.getContext('webgl', {antialias:false, alpha:false});
+let fpVbo = null, fpDyn = null, fpSkyB = null, fpMeshOf = null, fpMeshN = 0, fpSkyN = 0, uM, uF, uFD, uL;
 const m4 = (...v) => new Float32Array(v);
 const m4mul = (a, b) => { const o = new Float32Array(16); for(let c=0; c<4; c++) for(let r=0; r<4; r++){ let s = 0; for(let k=0; k<4; k++) s += a[k*4+r]*b[c*4+k]; o[c*4+r] = s; } return o; };
 const m4T = (x, y, z) => m4(1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1);
@@ -502,71 +504,214 @@ function m4Look(e, f){   // 눈 e에서 방향 f(단위)로 보는 카메라
   return m4(s[0],u[0],-f[0],0, s[1],u[1],-f[1],0, s[2],u[2],-f[2],0, -dot(s,e),-dot(u,e),dot(f,e),1);
 }
 const m4Pt = (m, x, y, z) => [m[0]*x+m[4]*y+m[8]*z+m[12], m[1]*x+m[5]*y+m[9]*z+m[13], m[2]*x+m[6]*y+m[10]*z+m[14], m[3]*x+m[7]*y+m[11]*z+m[15]];
-// 네모 하나 = 삼각형 2개, 꼭짓점: 위치3·uv2·색3. P = [왼위, 오른위, 오른아래, 왼아래]
-function fpQuad(o, P, t, r, g, b){
-  const u0 = (t & 3)/4 + .001, v0 = (t >> 2)/4 + .001, u1 = u0 + .248, v1 = v0 + .248, uv = [[u0,v0],[u1,v0],[u1,v1],[u0,v1]];
-  for(const j of [0,1,2,0,2,3]) o.push(P[j][0], P[j][1], P[j][2], uv[j][0], uv[j][1], r, g, b);
+// 네모 하나 = 삼각형 2개, 꼭짓점: 위치3·uv2·색3. P = [왼위, 오른위, 오른아래, 왼아래], A = 꼭짓점별 밝기(AO·조명), tw = 타일 너비(칸)
+// o = 늘어나는 Float32Array 버퍼 {a, n} (매 프레임 배열을 새로 만들지 않게)
+const FP_IX = [[0,1,2,0,2,3], [1,2,3,1,3,0]], FP_ONE = [1,1,1], fpBuf = () => ({a:new Float32Array(1 << 16), n:0}), fpDynO = fpBuf(), fpVmO = fpBuf();
+function fpPut(o, x, y, z, u, v, r, g, b){
+  if(o.n + 8 > o.a.length){ const a = new Float32Array(o.a.length*2); a.set(o.a); o.a = a; }
+  const A = o.a, i = o.n; A[i] = x; A[i+1] = y; A[i+2] = z; A[i+3] = u; A[i+4] = v; A[i+5] = r; A[i+6] = g; A[i+7] = b; o.n = i + 8;
 }
+function fpQuad(o, P, t, r, g, b, A, tw = 1){
+  const u0 = (t & 7)/8 + .0005, v0 = (t >> 3)/8 + .0005, u1 = u0 + tw/8 - .001, v1 = v0 + .124;
+  const ix = FP_IX[A && A[0][0] + A[2][0] < A[1][0] + A[3][0] ? 1 : 0];   // 어두운 모서리가 대각선 따라 번지지 않게
+  for(let q=0; q<6; q++){ const j = ix[q], p = P[j], a = A ? A[j] : FP_ONE; fpPut(o, p[0], p[1], p[2], j === 1 || j === 2 ? u1 : u0, j > 1 ? v1 : v0, r*a[0], g*a[1], b*a[2]); }
+}
+// 해(빛 방향)와 면 방향에 따른 밝기
+const FP_SUN = (v => v.map(a => a/Math.hypot(...v)))([-.5, .62, -.6]);
+const fpShade = (x, y, z) => .64 + .22*y + .28*Math.max(0, x*FP_SUN[0] + y*FP_SUN[1] + z*FP_SUN[2]);
 // 상자: 지역 좌표 a~b를 행렬 m으로 옮겨 6면. tiles = 숫자 또는 [+x,-x,+y,-y,+z,-z]
-const FP_FACES = [[3,7,5,1,.82],[6,2,0,4,.82],[2,3,7,6,1],[0,1,5,4,.5],[7,6,4,5,.66],[2,3,1,0,.66]];
+const FP_FACES = [[3,7,5,1],[6,2,0,4],[2,3,7,6],[0,1,5,4],[7,6,4,5],[2,3,1,0]], FP_N = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const FP_V = new Float32Array(24);
 function fpBoxMesh(o, m, a, b, tiles, c){
-  const V = []; for(let i=0; i<8; i++) V.push(m4Pt(m, i & 1 ? b[0] : a[0], i & 2 ? b[1] : a[1], i & 4 ? b[2] : a[2]));
-  FP_FACES.forEach(([p, q, r, s, sh], f) => fpQuad(o, [V[p], V[q], V[r], V[s]], typeof tiles === 'number' ? tiles : tiles[f], c[0]*sh, c[1]*sh, c[2]*sh));
+  for(let i=0; i<8; i++){ const x = i & 1 ? b[0] : a[0], y = i & 2 ? b[1] : a[1], z = i & 4 ? b[2] : a[2]; for(let k=0; k<3; k++) FP_V[i*3+k] = m[k]*x + m[4+k]*y + m[8+k]*z + m[12+k]; }
+  for(let f=0; f<6; f++){
+    const F = FP_FACES[f], [x, y, z] = FP_N[f], s = fpShade(m[0]*x + m[4]*y + m[8]*z, m[1]*x + m[5]*y + m[9]*z, m[2]*x + m[6]*y + m[10]*z), t = typeof tiles === 'number' ? tiles : tiles[f];
+    const u0 = (t & 7)/8 + .0005, v0 = (t >> 3)/8 + .0005, r = c[0]*s, g = c[1]*s, bl = c[2]*s;
+    for(let q=0; q<6; q++){ const j = FP_IX[0][q], k = F[j]*3; fpPut(o, FP_V[k], FP_V[k+1], FP_V[k+2], j === 1 || j === 2 ? u0 + .124 : u0, j > 1 ? v0 + .124 : v0, r, g, bl); }
+  }
 }
-// 맵 메시: 블록 면 중 옆이 비어 있는 면만
-const FP_SIDES = [[1,0,[[1,1,0],[1,1,1],[1,0,1],[1,0,0]],.8], [-1,0,[[0,1,1],[0,1,0],[0,0,0],[0,0,1]],.8], [0,1,[[1,1,1],[0,1,1],[0,0,1],[1,0,1]],.66], [0,-1,[[0,1,0],[1,1,0],[1,0,0],[0,0,0]],.66]];
+// 두 점 a→b를 잇는 굵기 w 막대 (팔 마디)
+function fpLimb(o, m, a, b, w, t, c){
+  const d = [b[0]-a[0], b[1]-a[1], b[2]-a[2]], l = Math.hypot(...d) || 1, e = d.map(v => v/l), s = Math.abs(e[1]) < .9 ? [0,1,0] : [1,0,0];
+  const cr = (p, q) => [p[1]*q[2]-p[2]*q[1], p[2]*q[0]-p[0]*q[2], p[0]*q[1]-p[1]*q[0]], f0 = cr(e, s), fl = Math.hypot(...f0), f = f0.map(v => v/fl), g = cr(e, f);
+  fpBoxMesh(o, m4mul(m, m4(...e,0, ...g,0, ...f,0, ...a,1)), [0,-w,-w], [l,w,w], t, c);
+}
+// 창고 천장등 빛: 점 근처 등 4개 (등은 x%6=3, z%5=2 칸)
+function fpLamp(M, x, y, z){
+  let s = 0;
+  if(M.roof) for(let i=0; i<2; i++) for(let j=0; j<2; j++){
+    const lx = (Math.floor((x-3.5)/6) + i)*6 + 3, lz = (Math.floor((z-2.5)/5) + j)*5 + 2;
+    if(lx < 0 || lz < 0 || lx >= M.W || lz >= M.D || M.h[lz*M.W + lx] >= M.roof) continue;
+    const d = Math.hypot(x - lx - .5, (y - M.roof + .9)*1.25, z - lz - .5)/7.5; if(d < 1) s += (1-d)*(1-d);
+  }
+  return s;
+}
+const fpHash = (x, y, z) => { const h = Math.imul(x*73856093 ^ y*19349663 ^ z*83492791, 2654435761); return ((h ^ h >>> 15) >>> 0) / 4294967296; };
+const FP_VAR = {0:[16,17,16], 1:[18], 4:[19,20,4,4], 13:[23], 5:[24], 3:[40,40,3]};   // 같은 블록의 다른 무늬
+const fpVar = (t, x, y, z, R) => { const v = FP_VAR[t], h = fpHash(x, y, z); return v && h < .2 && !(R && t === 13) ? v[(h*50|0) % v.length] : t; };   // 창고 벽돌엔 이끼 없음
+// 맵 메시: 옆이 빈 면만 + 꼭짓점 AO·조명 굽기 + 장식
+const FP_SIDES = [[1,0,[[1,1,0],[1,1,1],[1,0,1],[1,0,0]]], [-1,0,[[0,1,1],[0,1,0],[0,0,0],[0,0,1]]], [0,1,[[1,1,1],[0,1,1],[0,0,1],[1,0,1]]], [0,-1,[[0,1,0],[1,1,0],[1,0,0],[0,0,0]]]];
+const FP_AO = [.42,.64,.83,1];
 function fpMesh(M){
-  const o = [], H = (x, z) => x < 0 || z < 0 || x >= M.W || z >= M.D ? 99 : M.h[z*M.W + x];
+  const o = fpBuf(), R = M.roof, I = m4T(0, 0, 0), H = (x, z) => x < 0 || z < 0 || x >= M.W || z >= M.D ? 99 : M.h[z*M.W + x], S = (x, y, z) => fpSolid(M, x, y, z) ? 1 : 0;
+  let sd = 11; const rn = () => (sd = sd*16807 % 2147483647) / 2147483647;
+  const ao = (c, n, v) => {   // 면 바깥 칸에서 꼭짓점 옆 두 칸·대각선 칸이 막혔는지
+    const t = [0,1,2].filter(k => !n[k]), p = c.map((q, k) => q + n[k]), q = p.slice(), d = t.map(k => v[k] > c[k] ? 1 : -1);
+    p[t[0]] += d[0]; q[t[1]] += d[1]; const s1 = S(...p), s2 = S(...q); p[t[1]] += d[1];
+    return FP_AO[s1 && s2 ? 0 : 3 - s1 - s2 - S(...p)];
+  };
+  const face = (c, n, P, t, col) => fpQuad(o, P, t, col[0], col[1], col[2], P.map(v => {
+    const k = ao(c, n, v), s = fpShade(...n)*(R ? .46 : 1), l = fpLamp(M, ...v)*.85; return [(s + l)*k, (s + l*.9)*k, (s + l*.72)*k];
+  }));
   for(let z=0; z<M.D; z++) for(let x=0; x<M.W; x++){
     const i = z*M.W + x, h = M.h[i], t = M.tint[i];
-    for(let y=0; y<h; y++) for(const [dx, dz, C, sh] of FP_SIDES) if(y >= H(x+dx, z+dz)){
-      const s = sh*(.78 + .06*y); fpQuad(o, C.map(([a, b, c]) => [x+a, y+b, z+c]), M.side[i], t[0]*s, t[1]*s, t[2]*s);
+    for(let y=0; y<h; y++) for(const [dx, dz, C] of FP_SIDES) if(y >= H(x+dx, z+dz)) face([x,y,z], [dx,0,dz], C.map(([a, b, c]) => [x+a, y+b, z+c]), M.side[i] === 3 && y !== 1 ? (y ? 44 : 45) : fpVar(M.side[i], x, y, z, R), t);   // 컨테이너: 위·아래 테두리
+    const w = M.top[i] === 9 ? .8 : h, lane = R && !h && (z === 6 || z === M.D-7) && x > 1 && x < M.W-2;   // 물은 조금 낮게, 통로엔 차선
+    if(!R || h < R) face([x,h-1,z], [0,1,0], [[x,w,z],[x+1,w,z],[x+1,w,z+1],[x,w,z+1]], lane ? 21 : fpVar(M.top[i], x, h, z), t);
+    if(R && h < R) face([x,R,z], [0,-1,0], [[x,R,z],[x+1,R,z],[x+1,R,z+1],[x,R,z+1]], 11, FP_ONE);
+    if(R && !h) for(const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) if(M.side[i+dx+dz*M.W] === 3) for(let k=0; k<4; k++){   // 컨테이너 둘레 노랑·검정 띠
+      const e = (u, v) => dx ? [x + .5 + dx*(.5 - v*.24), .01, z + (k + u)/4] : [x + (k + u)/4, .01, z + .5 + dz*(.5 - v*.24)];
+      face([x,-1,z], [0,1,0], [e(0,1), e(1,1), e(1,0), e(0,0)], 22, FP_ONE);
     }
-    const s = h ? 1 : .9;
-    if(!M.roof || h < M.roof) fpQuad(o, [[x,h,z],[x+1,h,z],[x+1,h,z+1],[x,h,z+1]], M.top[i], t[0]*s, t[1]*s, t[2]*s);
-    if(M.roof && h < M.roof){ const L = (x % 6 === 3 && z % 5 === 2) ? 1.6 : .55; fpQuad(o, [[x,M.roof,z],[x+1,M.roof,z],[x+1,M.roof,z+1],[x,M.roof,z+1]], 11, L, L, L*1.05); }
+    if(R && x % 6 === 3 && z % 5 === 2 && h < R){   // 매달린 등
+      fpBoxMesh(o, I, [x+.47,R-.72,z+.47], [x+.53,R,z+.53], 12, [.12,.12,.13]);
+      fpBoxMesh(o, I, [x+.2,R-.86,z+.2], [x+.8,R-.7,z+.8], 33, [.32,.36,.34]);
+      fpQuad(o, [[x+.24,R-.861,z+.24],[x+.76,R-.861,z+.24],[x+.76,R-.861,z+.76],[x+.24,R-.861,z+.76]], 35, 1.8, 1.75, 1.6);
+    }
   }
-  return new Float32Array(o);
+  if(R){
+    for(let z=5; z<M.D-1; z+=5) fpBoxMesh(o, I, [1,R-.3,z-.12], [M.W-1,R,z+.12], 41, [.75,.72,.62]);   // 천장 보
+    const sign = (j, P) => fpQuad(o, P, 48 + j*2, .95, .95, .95, null, 2), y0 = 3.4, y1 = 4.4, W = M.W, D = M.D, zc = D/2 - 1;
+    sign(0, [[11,y1,1.01],[13,y1,1.01],[13,y0,1.01],[11,y0,1.01]]); sign(1, [[W-13,y1,1.01],[W-11,y1,1.01],[W-11,y0,1.01],[W-13,y0,1.01]]);
+    sign(2, [[13,y1,D-1.01],[11,y1,D-1.01],[11,y0,D-1.01],[13,y0,D-1.01]]); sign(3, [[W-11,y1,D-1.01],[W-13,y1,D-1.01],[W-13,y0,D-1.01],[W-11,y0,D-1.01]]);
+    sign(4, [[1.01,y1,zc+2],[1.01,y1,zc],[1.01,y0,zc],[1.01,y0,zc+2]]); sign(5, [[W-1.01,y1,zc],[W-1.01,y1,zc+2],[W-1.01,y0,zc+2],[W-1.01,y0,zc]]);
+    return o.a.slice(0, o.n);
+  }
+  // 정원: 벽 너머 나무 꼭대기(벽 3m라 아래는 안 보여 안 그림), 구름, 벽 위 등롱, 풀포기·꽃, 분수
+  for(let n=0; n<70; n++){
+    const x = -26 + rn()*(M.W + 52), z = -26 + rn()*(M.D + 52), h = 2 + rn()*1.6, s = .9 + rn()*.7;
+    if(x > -2 && x < M.W+2 && z > -2 && z < M.D+2) continue;
+    fpBoxMesh(o, I, [x-s,h-.5,z-s], [x+s,h+s*1.2,z+s], 38, [.85,1,.85]); fpBoxMesh(o, I, [x-s*.6,h+s*1.2,z-s*.6], [x+s*.6,h+s*1.8,z+s*.6], 38, [.9,1.05,.9]);
+  }
+  for(let n=0; n<16; n++){
+    const x = -30 + rn()*(M.W + 60), z = -30 + rn()*(M.D + 60), y = 24 + rn()*5;
+    for(let k=0; k<3; k++){ const ox = (rn()-.5)*8, oz = (rn()-.5)*5, w = 2 + rn()*3, d = 1.5 + rn()*2; fpBoxMesh(o, I, [x+ox-w,y,z+oz-d], [x+ox+w,y+1.2,z+oz+d], 43, [1.3,1.3,1.32]); }
+  }
+  M.fount = [];
+  for(let z=0; z<M.D; z++) for(let x=0; x<M.W; x++){
+    const i = z*M.W + x, edge = x === 0 || z === 0 || x === M.W-1 || z === M.D-1;
+    if(edge && M.h[i] === 3 && ((z === 0 || z === M.D-1) ? x % 4 === 2 : z % 4 === 2)){
+      fpBoxMesh(o, I, [x+.42,3,z+.42], [x+.58,3.45,z+.58], 33, [.25,.25,.27]);
+      fpBoxMesh(o, I, [x+.32,3.45,z+.32], [x+.68,3.8,z+.68], 35, [1.6,1.4,1]); fpBoxMesh(o, I, [x+.27,3.8,z+.27], [x+.73,3.88,z+.73], 33, [.22,.2,.2]);
+    }
+    const tuft = (px, py, pz, t, s) => { for(const [a, b] of [[s,0],[0,s]]) fpQuad(o, [[px-a,py+s*1.7,pz-b],[px+a,py+s*1.7,pz+b],[px+a,py,pz+b],[px-a,py,pz-b]], t, .95, .95, .95); };
+    if(M.top[i] === 5 && !M.h[i]) for(let k = rn() < .55 ? 1 + (rn() < .4) : 0; k > 0; k--){ const f = rn() < .12; tuft(x + .2 + rn()*.6, 0, z + .2 + rn()*.6, f ? (rn() < .5 ? 26 : 39) : 25, f ? .17 : .2); }
+    if(M.top[i] === 10) for(let k=0; k<3; k++) tuft(x + .2 + rn()*.6, 1, z + .2 + rn()*.6, rn() < .5 ? 26 : 39, .16);
+    if(M.h[i] === 3 && M.top[i] === 8 && M.top[i-1] !== 8){   // 분수 위 그릇·물줄기 (옆 칸도 기둥이면 둘을 한 그릇으로)
+      const w = M.h[i+1] === 3 && M.top[i+1] === 8 ? 2 : 1, cx = x + w/2;
+      fpBoxMesh(o, I, [x-.25,3,z-.25], [x+w+.25,3.22,z+1.25], 8, [.95,.95,.95]);
+      fpQuad(o, [[x-.15,3.222,z-.15],[x+w+.15,3.222,z-.15],[x+w+.15,3.222,z+1.15],[x-.15,3.222,z+1.15]], 9, 1, 1, 1);
+      fpBoxMesh(o, I, [cx-.14,3.22,z+.36], [cx+.14,3.8,z+.64], 9, [1.15,1.15,1.15]);
+      M.fount.push([cx, 3.8, z+.5]);
+    }
+  }
+  return o.a.slice(0, o.n);
 }
-// 16×16 픽셀 타일 16장 (64×64 아틀라스), 직접 만든 무늬
-function fpAtlas(){
-  const d = new Uint8Array(64*64*4); let seed = 7;
-  const rnd = () => (seed = seed*16807 % 2147483647) / 2147483647;
-  const paint = (t, f) => { for(let y=0; y<16; y++) for(let x=0; x<16; x++){ const c = f(x, y, rnd()-.5), i = (((t>>2)*16 + y)*64 + (t&3)*16 + x)*4; for(let k=0; k<3; k++) d[i+k] = clamp(c[k], 0, 255); d[i+3] = 255; } };
-  const sc = (c, k) => c.map(v => v*k);
-  paint(0, (x, y, n) => { const v = 132 + n*22 - (x===0 || y===0 ? 18 : 0) - (rnd() < .04 ? 25 : 0); return [v, v, v+4]; });   // 콘크리트
-  paint(1, (x, y, n) => sc([160+n*24, 110+n*18, 62+n*12], x<2 || y<2 || x>13 || y>13 ? .62 : Math.abs(x-y) < 1.5 ? .78 : y===7 || y===8 ? .86 : 1));   // 상자 옆
-  paint(2, (x, y, n) => sc([170+n*24, 122+n*18, 70+n*12], x % 4 === 0 ? .7 : x<1 || y<1 || y>14 ? .75 : 1));   // 상자 위
-  paint(3, (x, y, n) => sc([205+n*10, 205+n*10, 205+n*10], (x % 4 === 0 ? .72 : x % 4 === 1 ? 1.08 : .95) * (y<1 || y>14 ? .7 : 1)));   // 컨테이너
-  paint(4, (x, y, n) => sc([96+n*14, 98+n*14, 104+n*14], x===0 || y===0 ? .78 : rnd() < .03 ? .7 : 1));   // 창고 바닥
-  paint(5, (x, y, n) => [70+n*30, 140+n*40 + (rnd() < .1 ? 30 : 0), 52+n*20]);   // 잔디
-  paint(6, (x, y, n) => sc([42+n*30, 104+n*40, 46+n*24], rnd() < .25 ? .62 : 1));   // 생울타리
-  paint(7, (x, y, n) => sc([128+n*26, 94+n*20, 62+n*14], rnd() < .06 ? 1.3 : 1));   // 흙길
-  paint(8, (x, y, n) => sc([172+n*16, 170+n*16, 162+n*16], y % 8 === 7 || (x + ((y>>3)&1)*8) % 16 === 15 ? .72 : 1));   // 돌
-  paint(9, (x, y, n) => (x + y*2 + (y>>2)*3) % 7 === 0 ? [120, 175, 235] : [48+n*10, 104+n*14, 180+n*14]);   // 물
-  const FL = [[230,70,80],[250,210,60],[240,130,200],[250,250,250]];
-  paint(10, (x, y, n) => rnd() < .14 ? FL[rnd()*4|0] : [70+n*30, 130+n*40, 52+n*20]);   // 꽃밭
-  paint(11, (x, y, n) => sc([58+n*8, 62+n*8, 70+n*8], y % 4 === 0 ? .72 : x===7 || x===8 ? 1.2 : 1));   // 지붕
-  paint(12, (x, y, n) => [232+n*18, 232+n*18, 232+n*18]);   // 옷감(색은 꼭짓점 색)
-  paint(13, (x, y, n) => y % 4 === 3 || (x + ((y>>2)&1)*4) % 8 === 7 ? [170, 160, 150] : [150+n*20, 64+n*14, 48+n*10]);   // 벽돌
-  paint(14, (x, y, n) => [60+n*30, 128+n*36, 56+n*20]);   // 생울타리 위
-  paint(15, (x, y, n) => (y===6 || y===7) && [4,5,10,11].includes(x) ? [30,30,40] : y===11 && x>5 && x<10 ? [150,90,80] : [236+n*12, 236+n*12, 236+n*12]);   // 얼굴
+// 하늘 (카메라 따라다님): 위로 갈수록 진한 파랑 + 해
+function fpSkyMesh(){
+  const o = fpBuf(), R = 45, top = [.36,.58,.9], hor = [.74,.86,.97], y0 = 2;
+  for(const [a, b] of [[[-R,-R],[R,-R]], [[R,-R],[R,R]], [[R,R],[-R,R]], [[-R,R],[-R,-R]]]) fpQuad(o, [[a[0],R,a[1]],[b[0],R,b[1]],[b[0],y0,b[1]],[a[0],y0,a[1]]], 43, 1, 1, 1, [top, top, hor, hor]);
+  fpQuad(o, [[-R,R,-R],[R,R,-R],[R,R,R],[-R,R,R]], 43, ...top);
+  const d = FP_SUN, r0 = [-d[2], 0, d[0]].map(v => v/Math.hypot(d[0], d[2])), u = [d[1]*r0[2]-d[2]*r0[1], d[2]*r0[0]-d[0]*r0[2], d[0]*r0[1]-d[1]*r0[0]];
+  for(const [s, c, k] of [[5, [1,.96,.8], 40], [3, [1.6,1.6,1.5], 39]]) fpQuad(o, [[-1,1],[1,1],[1,-1],[-1,-1]].map(([a, b]) => [0,1,2].map(j => d[j]*k + (r0[j]*a + u[j]*b)*s)), 43, ...c);
+  return o.a.slice(0, o.n);
+}
+// 물 타일: 시간 따라 물결 줄이 흐름
+function fpWaterTile(t){
+  const d = new Uint8Array(1024);
+  for(let y=0; y<16; y++) for(let x=0; x<16; x++){
+    const w = Math.sin((x + y*.5)*.8 + t*2.4) + Math.sin((x*.6 - y)*.9 - t*1.7), i = (y*16 + x)*4, hl = w > 1.35;
+    d[i] = hl ? 160 : 46 + w*8; d[i+1] = hl ? 210 : 112 + w*10; d[i+2] = hl ? 245 : 188 + w*10; d[i+3] = 255;
+  }
   return d;
 }
+// 16×16 픽셀 타일 64장 (128×128 아틀라스), 직접 만든 무늬 + 캔버스 글씨 간판
+function fpAtlas(){
+  const d = new Uint8Array(128*128*4); let seed = 7;
+  const rnd = () => (seed = seed*16807 % 2147483647) / 2147483647;
+  const paint = (t, f) => { for(let y=0; y<16; y++) for(let x=0; x<16; x++){ const c = f(x, y, rnd()-.5), i = (((t>>3)*16 + y)*128 + (t&7)*16 + x)*4; for(let k=0; k<3; k++) d[i+k] = clamp(c[k], 0, 255); d[i+3] = c[3] ?? 255; } };
+  const sc = (c, k) => [c[0]*k, c[1]*k, c[2]*k, c[3]], hs = (a, b) => (Math.imul(a*73856093 ^ b*19349663, 83492791) >>> 8) % 1000 / 1000;
+  const conc = (x, y, n, k = 1) => { const v = 128 + n*16 - (y > 10 ? (y-10)*2 : 0) - (x===0 || y===0 ? 24 : 0) + (x===1 || y===1 ? 8 : 0) - (rnd() < .05 ? 18 : 0); return sc([v, v, v+6], k); };
+  paint(0, conc);   // 콘크리트 벽
+  paint(16, (x, y, n) => conc(x, y, n, (y > 2 && Math.abs(x - 8 - Math.round(Math.sin(y*.9)*1.6) - (y>>2)) < 1 ? .55 : 1) * ((x-4)**2/9 + (y-12)**2/8 < 1 ? .8 : 1)));   // 금·얼룩
+  paint(17, (x, y, n) => x>2 && x<13 && y>3 && y<12 ? (x===3 || x===12 || y===4 || y===11 ? [70,72,78] : y % 2 ? [36,38,42] : [150,152,160]) : conc(x, y, n));   // 환기구
+  const wood = (n, k) => sc([160+n*22, 110+n*16, 62+n*10], k), nail = (x, y) => (x===1 || x===14) && (y===1 || y===14);
+  paint(1, (x, y, n) => nail(x, y) ? [210,206,196] : wood(n, x<2 || y<2 || x>13 || y>13 ? (x%15===0 || y%15===0 ? .5 : .74) : Math.abs(x-y) < 1.2 ? .8 : y % 4 === 1 ? .84 : 1));   // 상자 옆
+  paint(18, (x, y, n) => (x===1 || x===14) && y % 4 === 1 ? [210,206,196] : (y > 3 && y < 12 && (x===7 || x===8)) || (y > 2 && y < 6 && Math.abs(x - 7.5) < y - 2) ? [74,48,28] : wood(n, x<2 || x>13 ? .74 : y % 4 === 3 ? .66 : 1 + (hs(x>>3, y>>2) - .5)*.2));   // 상자 옆 (화살표)
+  paint(2, (x, y, n) => x % 4 === 2 && (y===1 || y===14) ? [210,206,196] : wood(n*1.1, x % 4 === 0 ? .68 : x<1 || y<1 || y>14 ? .72 : 1.05));   // 상자 위
+  const cont = (x, y, n) => sc([214+n*4, 214+n*4, 214+n*4], [.68,.92,1.08,1.12,1.04,.96,.86,.78][x % 8]);   // 골진 철판
+  paint(3, cont); paint(44, (x, y, n) => y < 2 ? sc([150,150,154], y ? .8 : 1.1) : cont(x, y, n)); paint(45, (x, y, n) => y > 13 ? sc([140,140,144], y > 14 ? .7 : 1) : (x===3 || x===12) && y > 5 ? [96,96,100] : cont(x, y, n));   // 컨테이너 (위·아래 테두리, 문 막대)   // 컨테이너
+  paint(40, (x, y, n) => x>2 && x<13 && y>3 && y<9 ? (x===3 || x===12 || y===4 || y===8 ? [90,90,92] : y===6 && x % 2 ? [60,60,64] : [240,240,236]) : cont(x, y, n));   // 컨테이너 (표지판)
+  const flr = (x, y, n) => { const v = 98 + n*12 + Math.sin(x*.7 + y*.3)*3 - (x===0 || y===0 ? 20 : 0) + (x===1 || y===1 ? 6 : 0); return [v, v+2, v+7]; };
+  paint(4, flr);   // 창고 바닥
+  paint(19, (x, y, n) => sc(flr(x, y, n), (x-7)**2 + (y-8)**2*1.3 < 10 + n*10 ? .72 : 1));   // 기름 얼룩
+  paint(20, (x, y, n) => sc(flr(x, y, n), x > 2 && x < 14 && Math.abs(y - 4 - Math.round(x*.5 + Math.sin(x)*1.2)) < 1 ? .6 : 1));   // 금
+  paint(21, (x, y, n) => y>6 && y<9 && x>1 && x<14 ? [220+n*20, 180+n*16, 46] : flr(x, y, n));   // 차선
+  paint(22, (x, y, n) => ((x + y) >> 2) % 2 ? sc([40,40,44], 1+n*.3) : sc([228,186,42], 1+n*.2));   // 노랑·검정 사선
+  const grs = (x, y, n) => { const b = (x*5 + (y>>1)*3 + (x*y) % 3) % 7; return [66+n*24 + (b===0 ? 14 : 0), 138+n*34 + (b===0 ? 26 : b===3 ? -18 : 0), 50+n*18]; };
+  paint(5, grs); paint(24, (x, y, n) => rnd() < .05 ? [[245,245,240],[250,215,70],[235,120,170]][rnd()*3|0] : grs(x, y, n));   // 잔디 (꽃 점)
+  const leaf = (x, y, n, k) => { const c = Math.sin(x*1.3 + Math.sin(y*.9)*2) + Math.cos(y*1.1 + x*.4); return sc([40+n*20, 98+n*30, 44+n*16], k*(c > 1.1 ? 1.35 : c < -1 ? .6 : 1)); };
+  paint(6, (x, y, n) => leaf(x, y, n, 1)); paint(14, (x, y, n) => leaf(x, y, n, 1.18)); paint(38, (x, y, n) => leaf(x+5, y+3, n, 1.05));   // 생울타리 옆·위, 나뭇잎
+  paint(7, (x, y, n) => y < 2 ? [70+n*20, 140+n*30, 52] : rnd() < .06 ? [165,152,140] : [120+n*26, 86+n*20, 56+n*14]);   // 흙 (위에 풀 테두리)
+  paint(8, (x, y, n) => { const bx = (x + ((y>>3)&1)*8) % 16; return y%8===7 || bx===15 ? [112,110,104] : sc([172+n*12, 170+n*12, 162+n*12], (y%8===0 || bx===0 ? 1.12 : 1)*(.92 + hs(bx>>3 ^ (x>>3), y>>3)*.16)); });   // 돌
+  const w0 = fpWaterTile(0); paint(9, (x, y) => w0.slice((y*16 + x)*4, (y*16 + x)*4 + 4));   // 물 (그릴 때 움직임)
+  const FL = [[230,70,80],[250,210,60],[240,130,200],[250,250,250]];
+  paint(10, (x, y, n) => (x+1) % 5 < 2 && (y + (x/5|0)*2) % 5 < 2 ? FL[((x/5|0) + (y/5|0)) % 4] : rnd() < .3 ? [60+n*20, 130+n*30, 50] : [96+n*20, 70+n*14, 46+n*10]);   // 꽃밭
+  paint(11, (x, y, n) => x % 8 === 0 || y % 8 === 0 ? [46,48,54] : rnd() < .15 ? [58,60,66] : [72+n*6, 74+n*6, 80+n*6]);   // 천장 판
+  paint(12, (x, y, n) => [238+n*16, 238+n*16, 238+n*16]);   // 옷감(색은 꼭짓점 색)
+  const brick = (x, y, n, moss) => { const r = y>>2, o = x + (r&1)*4; if(y%4===3 || o%8===7) return [168+n*10, 160+n*10, 150+n*10]; if(moss && rnd() < (y/16)*.45) return [74+n*20, 112+n*20, 50]; return sc([150+n*18, 66+n*12, 50+n*10], .82 + hs(o>>3, r)*.3 + (y%4===0 ? .1 : 0)); };
+  paint(13, (x, y, n) => brick(x, y, n)); paint(23, (x, y, n) => brick(x, y, n, 1));   // 벽돌 (이끼)
+  paint(15, (x, y, n) => y===5 && (x>=3 && x<=6 || x>=9 && x<=12) ? [90,60,40] : (y===7 || y===8) && [4,5,10,11].includes(x) ? (y===7 && (x===5 || x===10) ? [250,250,250] : [25,25,35]) : y===12 && x>5 && x<10 ? [150,80,70] : y===10 && (x===3 || x===12) ? [255,196,186] : [238+n*8, 238+n*8, 238+n*8]);   // 얼굴
+  paint(29, (x, y, n) => y < 11 ? sc([84,58,40], 1+n*.3) : [238,238,238]);   // 뒷머리
+  paint(30, (x, y, n) => { const p = y>7 && y<14 && (x>1 && x<7 || x>8 && x<14), e = p && (y===8 || y===13 || x===2 || x===6 || x===9 || x===13); return sc([226+n*14, 226+n*14, 226+n*14], e ? .62 : p && y===10 ? .8 : x===7 || x===8 ? .72 : y<7 && (x===3 || x===12) ? .82 : 1); });   // 조끼 (주머니·지퍼)
+  paint(31, (x, y, n) => sc([222+n*20, 222+n*20, 222+n*20], y===15 ? .62 : rnd() < .2 ? .8 : 1));   // 헬멧
+  paint(32, (x, y, n) => sc([205+n*20, 205+n*20, 205+n*20], y>13 ? .5 : x%5===2 && y<8 ? .78 : 1));   // 가죽 (군화·장갑·허리띠)
+  paint(33, (x, y, n) => sc([190+n*12, 192+n*12, 198+n*12], (x===0 || y===0 ? 1.25 : x===15 || y===15 ? .7 : 1)*((x===3 || x===12) && y===3 ? 1.3 : 1)));   // 금속
+  paint(34, (x, y, n) => sc([200,140,90], .85 + .15*Math.sin(y*1.4 + Math.sin(x*.5)*2) + n*.1));   // 나뭇결
+  paint(35, (x, y) => x===0 || y===0 || x===15 || y===15 ? [210,206,190] : [255,250,232]);   // 등 (빛나는 면)
+  paint(41, (x, y, n) => x % 8 === 3 && (y===3 || y===12) ? [90,80,40] : sc([190+n*12, 160+n*10, 60+n*8], y<1 || y>14 ? .7 : 1));   // 천장 보
+  paint(36, (x, y) => x < 1 || x > 14 || y < 3 || y > 12 || x === 7 || x === 8 ? [40,40,44] : y < 6 && x % 7 === 2 ? [255,255,255] : [150,220,250]);   // 고글 (테·렌즈)
+  paint(43, () => [255,255,255]);   // 흰색 (하늘·구름·조각)
+  const BL = [[2,8,-.25],[4,4,.1],[7,2,0],[9,5,.2],[12,3,.15],[14,8,-.1]];
+  paint(25, (x, y, n) => BL.some(([b, t, k]) => y >= t && x === Math.round(b + (15-y)*k)) ? [60 + (15-y)*6 + n*20, 130 + (15-y)*5 + n*30, 46, 255] : [0,0,0,0]);   // 풀포기
+  const flower = c => (x, y) => (x===7 || x===8) && y > 6 ? [60,130,50,255] : (y===11 && (x===5 || x===6)) || (y===10 && (x===9 || x===10)) ? [80,150,60,255] : x>4 && x<11 && y>1 && y<7 ? ((x===7 || x===8) && (y===4 || y===5) ? [250,210,60,255] : [...c, 255]) : [0,0,0,0];
+  paint(26, flower([235,110,160])); paint(39, flower([245,245,250]));   // 꽃 두 가지
+  paint(27, (x, y, n) => { const r = (x-7.5)**2 + (y-7.5)**2; return r < 4.5 ? [22,22,26,255] : r < 9 + n*6 ? [72,68,62,255] : [0,0,0,0]; });   // 총알 자국
+  paint(28, (x, y) => [0, 0, 0, clamp((58 - (x-7.5)**2 - (y-7.5)**2)*5, 0, 100)]);   // 발밑 그림자
+  // 간판 6개 (2칸 너비, 타일 48부터)
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x2 = cv.getContext('2d');
+  x2.putImageData(new ImageData(new Uint8ClampedArray(d.buffer), 128, 128), 0, 0);
+  [['창고 A','#2f5d8a'], ['창고 B','#2f5d8a'], ['적재 구역','#a87a22'], ['안전 제일','#2f7d4f'], ['빨강 기지','#a8392f'], ['파랑 기지','#2f5fa8']].forEach(([s, c], j) => {
+    const x = (j % 4)*32, y = 96 + (j >> 2)*16;
+    x2.fillStyle = '#e8e4da'; x2.fillRect(x, y, 32, 16); x2.fillStyle = c; x2.fillRect(x+1, y+1, 30, 14);
+    x2.fillStyle = '#fff'; x2.font = 'bold 9px sans-serif'; x2.textAlign = 'center'; x2.textBaseline = 'middle'; x2.fillText(s, x+16, y+8.5, 28);
+  });
+  return cv;
+}
 if(gl){
-  const VS = 'attribute vec3 p;attribute vec2 u;attribute vec3 c;uniform mat4 M;varying vec2 vu;varying vec3 vc;varying float vd;void main(){gl_Position=M*vec4(p,1.);vu=u;vc=c;vd=gl_Position.w;}';
-  const FS = 'precision mediump float;uniform sampler2D T;uniform vec3 F;uniform vec2 FD;varying vec2 vu;varying vec3 vc;varying float vd;void main(){vec3 t=texture2D(T,vu).rgb*vc;gl_FragColor=vec4(mix(t,F,clamp((vd-FD.x)/(FD.y-FD.x),0.,.92)),1.);}';
+  const VS = 'attribute vec3 p;attribute vec2 u;attribute vec3 c;uniform mat4 M;uniform vec4 L;varying vec2 vu;varying vec3 vc;varying float vd;varying float vl;void main(){gl_Position=M*vec4(p,1.);vu=u;vc=c;vd=gl_Position.w;vl=L.w*max(0.,1.-distance(p,L.xyz)/5.);}';
+  const FS = 'precision mediump float;uniform sampler2D T;uniform vec3 F;uniform vec2 FD;varying vec2 vu;varying vec3 vc;varying float vd;varying float vl;void main(){vec4 t=texture2D(T,vu);if(t.a<.02)discard;vec3 k=t.rgb*(vc+vl*vec3(1.,.75,.4));gl_FragColor=vec4(mix(k,F,clamp((vd-FD.x)/(FD.y-FD.x),0.,.92)),t.a);}';
   const pr = gl.createProgram();
   for(const [ty, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]){ const s = gl.createShader(ty); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(pr, s); }
   ['p','u','c'].forEach((n, i) => gl.bindAttribLocation(pr, i, n));
   gl.linkProgram(pr); gl.useProgram(pr);
-  uM = gl.getUniformLocation(pr, 'M'); uF = gl.getUniformLocation(pr, 'F'); uFD = gl.getUniformLocation(pr, 'FD');
+  uM = gl.getUniformLocation(pr, 'M'); uF = gl.getUniformLocation(pr, 'F'); uFD = gl.getUniformLocation(pr, 'FD'); uL = gl.getUniformLocation(pr, 'L');
   [0,1,2].forEach(i => gl.enableVertexAttribArray(i));
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, fpAtlas());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fpAtlas());
   for(const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  fpVbo = gl.createBuffer(); fpDyn = gl.createBuffer();
-  gl.enable(gl.DEPTH_TEST);
+  fpVbo = gl.createBuffer(); fpDyn = gl.createBuffer(); fpSkyB = gl.createBuffer();
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 }
 function fpDrawBuf(buf, data, n){
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -574,50 +719,88 @@ function fpDrawBuf(buf, data, n){
   gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 12); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 32, 20);
   gl.drawArrays(gl.TRIANGLES, 0, n);
 }
-// 블록 사람: 다리·몸·머리·헬멧·팔·무기. 죽으면 뒤로 넘어짐
+// 블록 군인: 헬멧·고글·얼굴·조끼·배낭·허리띠·마디 팔다리·장갑·군화. 총은 시선(pitch)대로 두 손으로, 칼은 휘두름
 const FP_SKIN = [.93,.74,.58];
-function fpChar(o, p, x, z, yaw, rt){
-  const base = fpRGB(TEAM[p.team]), f = p.flash ? .85 : p.prot && (rt/120|0) % 2 ? .35 : 0, mix = c => c.map(v => v*(1-f) + f);
-  const col = mix(base), dark = mix(base.map(v => v*.5)), skin = mix(FP_SKIN), gun = mix([.2,.21,.23]);
+function fpChar(o, p, x, z, yaw, rt, L, far){   // far = 멀면 작은 장식 생략
+  const f = p.flash ? .6 : p.prot && (rt/120|0) % 2 ? .35 : 0, mix = c => c.map(v => (v*(1-f) + f)*L), T = fpRGB(TEAM[p.team]);
+  const col = mix(T), dk = mix(T.map(v => v*.5)), vest = mix(T.map(v => v*.62 + .08)), band = mix(T.map(v => v*.5 + .5)), skin = mix(FP_SKIN), pants = mix([.27,.28,.31]);
+  const boot = mix([.24,.18,.13]), glove = mix([.36,.27,.2]), gun = mix([.26,.27,.29]), gdk = mix([.15,.15,.16]), wood = mix([.6,.4,.24]), lens = mix([1,1,1]);
+  const dead = p.hp <= 0, air = dead ? 0 : p.air || 0, B = (mm, a, b, t, c) => fpBoxMesh(o, mm, a, b, t, c);
   let m = m4mul(m4T(x, p.dy || 0, z), m4Ry(-yaw));
-  if(p.hp <= 0){ const a = Math.min(1, (150 - p.dead)/18) * 1.5; m = m4mul(m, m4mul(m4T(0, .16*Math.sin(a), 0), m4Rz(a))); }
-  const sw = Math.sin(p.rwk*3.2)*.65*p.amp, at = (px, py, pz, r) => m4mul(m, m4mul(m4T(px, py, pz), m4Rz(r)));
-  for(const s of [-1, 1]) fpBoxMesh(o, at(0, .8, s*.11, sw*s), [-.12,-.8,-.1], [.12,0,.1], 12, dark);
-  fpBoxMesh(o, m, [-.15,.8,-.24], [.15,1.42,.24], 12, col);
-  fpBoxMesh(o, m, [-.18,1.42,-.18], [.18,1.76,.18], [15,12,12,12,12,12], skin);
-  fpBoxMesh(o, m, [-.2,1.7,-.2], [.21,1.84,.2], 12, dark);
+  if(dead){ const a = Math.min(1, (150 - p.dead)/18)*1.5, sink = Math.max(0, (40 - p.dead)/40)*.4; m = m4mul(m, m4mul(m4T(0, .16*Math.sin(a) - sink, 0), m4Rz(a))); }
+  else if(p.flash) m = m4mul(m, m4Rz(-p.flash*.016));   // 맞으면 뒤로 휘청
+  const sw = dead ? 0 : Math.sin(p.rwk*3.2)*.6*p.amp;
+  for(const s of [-1, 1]){   // 다리: 허벅지 → 정강이(무릎 굽힘) → 군화
+    const th = m4mul(m, m4mul(m4T(0, .82, s*.11), m4Rz(sw*s + air*(s > 0 ? .8 : .25))));
+    B(th, [-.1,-.42,-.1], [.1,0,.1], 12, pants);
+    const sh = m4mul(th, m4mul(m4T(0, -.4, 0), m4Rz(-Math.max(0, -sw*s)*1.1 - air*1.1)));
+    B(sh, [-.09,-.4,-.09], [.09,0,.09], 12, pants); if(!far) B(sh, [-.11,-.43,-.105], [.17,-.3,.105], 32, boot);
+  }
+  B(m, [-.16,.78,-.23], [.16,.88,.23], 32, boot);   // 허리띠
+  B(m, [-.14,.86,-.21], [.14,1.42,.21], 12, col);
+  B(m, [-.18,.94,-.235], [.18,1.37,.235], [30,30,12,12,30,30], vest);
+  if(!far) B(m, [-.33,.98,-.17], [-.18,1.34,.17], 32, mix([.36,.38,.25]));   // 배낭
+  B(m, [-.16,1.42,-.16], [.16,1.74,.16], [15,29,12,12,12,12], skin);
+  B(m, [-.19,1.66,-.19], [.19,1.87,.19], 31, dk); B(m, [.12,1.66,-.19], [.27,1.7,.19], 31, dk);   // 헬멧·챙
+  if(!far) B(m, [.19,1.72,-.16], [.215,1.8,.16], 36, lens);   // 고글
+  const A = m4mul(m, m4mul(m4T(0, 1.34, 0), m4Rz(dead ? 0 : (p.pitch || 0)*.85)));   // 가슴 기준, 시선 따라 위아래
+  const lerp = (a, b, k) => a.map((v, j) => v + (b[j] - v)*k);
+  const arm = (mm, sh, el, hd) => { fpLimb(o, mm, sh, el, .068, 12, col); fpLimb(o, mm, el, hd, .062, 12, col); if(!far) B(m4mul(mm, m4T(...hd)), [-.06,-.06,-.06], [.06,.06,.06], 32, glove); };
   if(p.wpn === 0){
-    for(const s of [-1, 1]) fpBoxMesh(o, at(0, 1.38, s*.3, 1.35), [-.07,-.55,-.07], [.07,0,.07], 12, col);
-    fpBoxMesh(o, m, [.1,1.12,.02], [.85,1.24,.14], 12, gun);
+    const r = (p.mf || 0)/3, G2 = m4mul(A, m4mul(m4T(-.06*r, 0, 0), m4Rz(.12*r)));   // 쏘면 뒤로 튐
+    B(G2, [-.2,-.19,.035], [.02,-.07,.105], 34, wood); B(G2, [.02,-.17,.03], [.44,-.06,.11], 33, gun);
+    if(!far){ B(G2, [.1,-.3,.045], [.17,-.16,.095], 12, gdk); B(G2, [.24,-.33,.045], [.32,-.16,.095], 33, gun); }
+    B(G2, [.44,-.15,.04], [.66,-.07,.1], 33, gdk); B(G2, [.52,-.155,.035], [.56,-.065,.105], 12, band); B(G2, [.66,-.125,.055], [.88,-.095,.085], 12, gdk);
+    if(p.mf) B(G2, [.88,-.17,.02], [1.04,-.05,.12], 43, [3, 2.6, 1.4]);
+    arm(G2, [0,.02,.28], [.08,-.24,.28], [.14,-.2,.07]); arm(G2, [0,.02,-.28], [.26,-.22,-.2], [.54,-.14,.07]);
   } else {
-    const swing = p.sw > 0 ? Math.sin(p.sw/14*Math.PI)*1.2 : p.sw < 0 ? .6 : 0;
-    fpBoxMesh(o, at(0, 1.38, -.3, -sw), [-.07,-.55,-.07], [.07,0,.07], 12, col);
-    const ra = at(0, 1.38, .3, .9 + swing);
-    fpBoxMesh(o, ra, [-.07,-.55,-.07], [.07,0,.07], 12, col);
-    fpBoxMesh(o, ra, [-.02,-.9,-.025], [.02,-.55,.025], 12, mix([.85,.88,.92]));
+    const ph = p.sw > 0 ? Math.sin(p.sw/14*Math.PI) : 0, st = p.sw < 0 ? Math.sin(-p.sw/14*Math.PI) : 0, hd = [.32 + .28*st + .1*ph, -.18 + .14*ph, .2 - .5*ph];
+    arm(A, [0,.02,.28], [.08,-.24,.3], hd); arm(A, [0,.02,-.28], [sw*.18,-.26,-.31], [sw*.34,-.5,-.29]);
+    const K = m4mul(A, m4mul(m4T(...hd), m4Ry(-ph*.6)));
+    B(K, [-.05,-.025,-.022], [.07,.025,.022], 32, mix([.3,.22,.15])); B(K, [.07,-.04,-.03], [.085,.045,.03], 12, gdk); B(K, [.085,-.012,-.007], [.36,.032,.007], 33, mix([.86,.89,.93]));
   }
 }
-// 1인칭 손에 든 총·칼 (카메라 좌표: x 오른쪽, y 위, -z 앞)
-function fpViewModel(o, me){
-  const team = fpRGB(TEAM[me.team]), bob = fx.amp, bx = Math.sin(fx.wk*3.2)*.014*bob, by = -Math.abs(Math.cos(fx.wk*3.2))*.014*bob;
+// 1인칭 손에 든 총·칼 (카메라 좌표: x 오른쪽, y 위, -z 앞). L = 주변 밝기
+function fpViewModel(o, me, L){
+  const team = fpRGB(TEAM[me.team]).map(v => v*L), lt = c => c.map(v => v*L), bob = fx.amp, bx = Math.sin(fx.wk*3.2)*.014*bob + fx.swx, by = -Math.abs(Math.cos(fx.wk*3.2))*.014*bob + fx.swy - fx.land*.05;
   let m = m4mul(m4T(bx, by, fx.kick*.5), m4Rx(fx.kick*1.6));
-  const B = (a, b, c) => fpBoxMesh(o, m, a, b, 12, c);
+  const B = (a, b, c, t = 12) => fpBoxMesh(o, m, a, b, t, c), glove = lt([.4,.3,.22]), arm = (a, b) => fpLimb(o, m, a, b, .055, 12, team);
   if(me.wpn === 0){
     if(fx.rl > 0){ const r = Math.sin(Math.PI*fx.rl/110); m = m4mul(m, m4mul(m4T(0, -.1*r, 0), m4Rx(-.7*r))); }
-    B([.13,-.25,-.62], [.21,-.16,-.22], [.22,.23,.25]);
-    B([.155,-.215,-.95], [.185,-.185,-.62], [.14,.14,.15]);
-    B([.145,-.36,-.52], [.195,-.25,-.44], [.3,.25,.18]);
-    B([.14,-.27,-.22], [.2,-.17,-.09], [.45,.3,.17]);
-    B([.12,-.29,-.6], [.22,-.2,-.5], FP_SKIN); B([.1,-.31,-.5], [.24,-.21,-.36], team);
-    B([.13,-.31,-.3], [.23,-.22,-.18], FP_SKIN); B([.12,-.33,-.18], [.25,-.22,-.09], team);
-    if(fx.mf > 0) B([.12,-.25,-1.08], [.22,-.15,-.95], [3, 2.5, 1.2]);
+    const metal = lt([.3,.31,.33]), dk = lt([.13,.13,.14]);
+    B([.135,-.245,-.6], [.205,-.165,-.24], metal, 33); B([.155,-.165,-.56], [.185,-.153,-.28], dk);   // 몸통·레일
+    B([.162,-.153,-.34], [.178,-.136,-.31], dk); B([.167,-.153,-.86], [.173,-.134,-.845], dk);   // 가늠자·가늠쇠
+    B([.14,-.235,-.86], [.2,-.17,-.6], lt([.21,.22,.23]), 33); B([.137,-.239,-.77], [.203,-.166,-.72], team);   // 총열 덮개·팀 테이프
+    B([.157,-.212,-1.0], [.183,-.188,-.86], dk); B([.153,-.216,-1.04], [.187,-.184,-1.0], lt([.08,.08,.09]));   // 총열·소염기
+    B([.15,-.38,-.53], [.19,-.245,-.45], lt([.25,.24,.22]), 33); B([.15,-.33,-.31], [.19,-.245,-.25], dk);   // 탄창·손잡이
+    B([.145,-.265,-.24], [.195,-.17,-.04], lt([.62,.42,.25]), 34);   // 개머리
+    B([.11,-.27,-.76], [.23,-.19,-.66], glove, 32); arm([.17,-.27,-.7], [-.02,-.5,-.38]);   // 왼손
+    B([.125,-.31,-.33], [.215,-.23,-.23], glove, 32); arm([.17,-.3,-.27], [.3,-.5,-.04]);   // 오른손
+    if(fx.mf > 0){ B([.12,-.25,-1.2], [.22,-.15,-1.04], [3, 2.5, 1.2], 43); B([.165,-.29,-1.16], [.175,-.11,-1.08], [3, 2.6, 1.4], 43); }
   } else {
     const s = fx.sw/14, a = Math.sin(Math.PI*Math.abs(s));
     if(s > 0) m = m4mul(m, m4mul(m4T(-.22*a, .05*a, 0), m4Rz(1.1*a)));
     if(s < 0) m = m4mul(m, m4T(-.05*a, 0, -.32*a));
-    B([.165,-.19,-.74], [.185,-.13,-.42], [.86,.89,.93]);
-    B([.16,-.21,-.42], [.19,-.16,-.27], [.12,.12,.13]);
-    B([.14,-.25,-.37], [.22,-.15,-.27], FP_SKIN); B([.12,-.27,-.27], [.24,-.15,-.09], team);
+    B([.168,-.19,-.76], [.182,-.13,-.45], lt([.86,.89,.93]), 33); B([.155,-.215,-.45], [.195,-.105,-.425], lt([.16,.16,.17]), 33);   // 날·코등이
+    B([.16,-.2,-.425], [.19,-.14,-.27], lt([.3,.22,.15]), 32); B([.158,-.202,-.37], [.192,-.138,-.35], team);   // 손잡이 감개·팀 띠
+    B([.15,-.235,-.4], [.205,-.155,-.32], glove, 32); arm([.18,-.2,-.34], [.3,-.5,-.04]);
+  }
+}
+// 맞은 곳 효과: 작은 블록 조각 튀기기
+function fpBurst(x, y, z, n, cols, s, sp, life){
+  for(let i=0; i<n; i++){ const a = Math.random()*7, u = .3 + Math.random(); fx.pt.push({x, y, z, vx:Math.cos(a)*sp*u, vy:sp*(.4 + Math.random()*.8), vz:Math.sin(a)*sp*u, t:life*(.6 + Math.random()*.4), c:cols[i % cols.length], s}); }
+  if(fx.pt.length > 160) fx.pt.splice(0, fx.pt.length - 160);
+}
+function fpImpact(x, y, z){   // 총알이 벽·바닥에 닿은 곳: 자국 + 먼지
+  const v = [x, y, z];
+  for(let k=0; k<3; k++){
+    const r = Math.round(v[k]); if(Math.abs(v[k] - r) > .06) continue;
+    const a = v.map(Math.floor), b = a.slice(); a[k] = r - 1; b[k] = r;
+    const sa = fpSolid(G.M, ...a), sb = fpSolid(G.M, ...b); if(sa === sb) continue;
+    const s = sa ? 1 : -1, p = v.slice(); p[k] = r;
+    fx.dc.push({p, k, s}); if(fx.dc.length > 40) fx.dc.shift();
+    p[k] += s*.05; fpBurst(...p, 5, [[.55,.53,.5], [.72,.7,.66], [1,.86,.45]], .03, 1.6, .45);
+    return;
   }
 }
 
@@ -630,7 +813,12 @@ function fpDraw(a){
   gl.viewport(0, 0, cw, ch);
   if(!G){ gl.clearColor(.06,.07,.09,1); gl.clear(gl.COLOR_BUFFER_BIT); fpHudText(W/2, H/2, '방장이 경기를 여는 중…', 20, '#fff'); return; }
   const M = G.M, rt = performance.now(), guest = online && !online.host, dt = fpPrev ? Math.min(.1, (rt - fpPrev)/1000) : .016; fpPrev = rt;
-  if(fpMeshOf !== M){ fpMeshOf = M; const d = fpMesh(M); fpMeshN = d.length/8; gl.bindBuffer(gl.ARRAY_BUFFER, fpVbo); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); }
+  if(fpMeshOf !== M){
+    fpMeshOf = M; const d = fpMesh(M), s = M.roof ? new Float32Array(0) : fpSkyMesh(); fpMeshN = d.length/8; fpSkyN = s.length/8;
+    gl.bindBuffer(gl.ARRAY_BUFFER, fpVbo); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW);
+    if(fpSkyN){ gl.bindBuffer(gl.ARRAY_BUFFER, fpSkyB); gl.bufferData(gl.ARRAY_BUFFER, s, gl.STATIC_DRAW); }
+  }
+  if(!M.roof && (fx.wt += dt) > .08){ fx.wt = 0; gl.texSubImage2D(gl.TEXTURE_2D, 0, 16, 0, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, fpWaterTile(rt/1000)); }   // 물결
   // 그릴 위치: 방장은 스텝 사이 보간, 손님은 받은 상태 쪽으로 부드럽게
   const me = G.P[fpMeI], sm = 1 - Math.exp(-dt*14);
   for(const p of G.P){
@@ -638,6 +826,7 @@ function fpDraw(a){
     else { p.dx = p.ox + (p.x - p.ox)*a; p.dz = p.oz + (p.z - p.oz)*a; p.dy = (p.oy || 0) + ((p.y || 0) - (p.oy || 0))*a; p.dyaw = p.yaw; }
     const mv = p.lx === undefined ? 0 : Math.hypot(p.dx - p.lx, p.dz - p.lz); p.lx = p.dx; p.lz = p.dz;
     p.rwk = (p.rwk || 0) + mv; p.amp = (p.amp || 0) + ((mv > dt*.8 ? 1 : 0) - (p.amp || 0))*sm;
+    p.air = (p.air || 0) + ((Math.abs(p.dy - (p.ldy ?? p.dy)) > dt*.3 ? 1 : 0) - (p.air || 0))*sm; p.ldy = p.dy;   // 공중 자세
   }
   fx.wk = me.rwk; fx.amp = me.amp;
   // 내 총 효과: 탄이 줄면 반동·불꽃, 칼 휘두름 시작
@@ -646,21 +835,47 @@ function fpDraw(a){
   if(me.reload && fx.rl <= 0 && !fx.rlOn){ fx.rl = 110; fx.rlOn = 1; } if(!me.reload) fx.rlOn = 0;
   if(me.sw && Math.sign(me.sw) !== fx.swd && !fx.sw) fx.sw = 14*Math.sign(me.sw);
   fx.swd = Math.sign(me.sw);
-  const k60 = dt*60;
+  const k60 = dt*60, ks = 1 - Math.exp(-dt*10);
   fx.kick *= Math.pow(.86, k60); fx.mf = Math.max(0, fx.mf - k60); fx.rl = Math.max(0, fx.rl - k60); fx.sw = fx.sw > 0 ? Math.max(0, fx.sw - k60) : Math.min(0, fx.sw + k60);
+  // 손 흔들림: 시선 돌리면 총이 살짝 늦게 따라옴, 착지하면 출렁
+  const dyw = fpAng(fpYaw - (fx.lyaw ?? fpYaw)), dpt = fpPitch - (fx.lpit ?? fpPitch), vy = (me.dy - (fx.ldy ?? me.dy))/dt; fx.lyaw = fpYaw; fx.lpit = fpPitch; fx.ldy = me.dy;
+  fx.swx += (clamp(-dyw*.8, -.05, .05) - fx.swx)*ks; fx.swy += (clamp(-dpt*.8, -.04, .04) - fx.swy)*ks;
+  if(fx.pvy < -2 && vy > -.5) fx.land = 1; fx.pvy = vy; fx.land *= Math.pow(.88, k60);
   // 카메라 (죽으면 바닥으로)
-  const dead = me.hp <= 0, eyeY = (me.dy || 0) + (dead ? 1.6 - Math.min(1, (150 - me.dead)/25)*1.2 : 1.6), yaw = fpYaw, pit = fpPitch + fx.kick*.6;
+  const dead = me.hp <= 0, eyeY = (me.dy || 0) + (dead ? 1.6 - Math.min(1, (150 - me.dead)/25)*1.2 : 1.6 - fx.land*.06), yaw = fpYaw, pit = fpPitch + fx.kick*.6;
   const f = [Math.cos(pit)*Math.cos(yaw), Math.sin(pit), Math.cos(pit)*Math.sin(yaw)], P = m4P(1.2, cw/ch, .05, 90), VP = m4mul(P, m4Look([me.dx, eyeY, me.dz], f));
-  const fog = M.roof ? [.1,.11,.13] : [.62,.78,.92];
+  const fog = M.roof ? [.08,.085,.1] : [.74,.86,.97];
   gl.clearColor(...fog, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix4fv(uM, false, VP); gl.uniform3fv(uF, fog); gl.uniform2f(uFD, M.roof ? 6 : 14, M.roof ? 34 : 60);
+  gl.uniform3fv(uF, fog); gl.uniform4f(uL, 0, 0, 0, 0);
+  if(fpSkyN){ gl.depthMask(false); gl.uniform2f(uFD, 1e4, 2e4); gl.uniformMatrix4fv(uM, false, m4mul(VP, m4T(me.dx, eyeY, me.dz))); fpDrawBuf(fpSkyB, null, fpSkyN); gl.depthMask(true); }
+  // 총구 불빛: 내 총 또는 쏘고 있는 다른 사람 하나
+  let lt = null;
+  if(fx.mf > 0 && me.wpn === 0 && !dead) lt = [me.dx + f[0], eyeY - .2 + f[1], me.dz + f[2], 1];
+  else for(const p of G.P) if(p.mf && p.wpn === 0 && p.hp > 0 && p.i !== fpMeI){ lt = [p.dx + Math.cos(p.dyaw)*.9, p.dy + 1.25, p.dz + Math.sin(p.dyaw)*.9, .8]; break; }
+  if(lt) gl.uniform4f(uL, ...lt);
+  gl.uniformMatrix4fv(uM, false, VP); gl.uniform2f(uFD, M.roof ? 8 : 20, M.roof ? 36 : 75);
   fpDrawBuf(fpVbo, null, fpMeshN);
-  const o = [];
-  for(const p of G.P) if(p.i !== fpMeI && !(p.hp <= 0 && p.dead < 2)) fpChar(o, p, p.dx, p.dz, p.dyaw, rt);
-  if(o.length) fpDrawBuf(fpDyn, new Float32Array(o), o.length/8);
+  const o = fpDynO, sh = [], lamp = (x, z) => M.roof ? .55 + fpLamp(M, x, 1.3, z)*.8 : 1; o.n = 0;
+  for(const p of G.P) if(p.i !== fpMeI && !(p.hp <= 0 && p.dead < 2)){
+    const ex = p.dx - me.dx, ez = p.dz - me.dz, dd = Math.hypot(ex, ez);
+    if(dd > 1.5 && (ex*Math.cos(yaw) + ez*Math.sin(yaw))/dd < .35) continue;   // 화면 밖(옆·뒤)은 안 그림
+    fpChar(o, p, p.dx, p.dz, p.dyaw, rt, lamp(p.dx, p.dz), dd > 14);
+    if(p.hp > 0){ const g = fpGround(M, {x:p.dx, z:p.dz, y:p.dy}) + .015, r = .4; sh.push([[p.dx-r,g,p.dz-r],[p.dx+r,g,p.dz-r],[p.dx+r,g,p.dz+r],[p.dx-r,g,p.dz+r]]); }
+  }
+  // 분수 물방울
+  if(M.fount) for(const [x, y, z] of M.fount) if(Math.random() < .5){ const a = Math.random()*7; fx.pt.push({x, y, z, vx:Math.cos(a)*.7, vy:1.4 + Math.random(), vz:Math.sin(a)*.7, t:.9, c:[.6,.8,1], s:.035}); }
+  for(const q of fx.pt){
+    q.vy -= 9.8*dt; const nx = q.x + q.vx*dt, ny = q.y + q.vy*dt, nz = q.z + q.vz*dt;
+    if(fpSolid(M, Math.floor(nx), Math.floor(ny), Math.floor(nz))){ q.vy *= -.35; q.vx *= .5; q.vz *= .5; } else { q.x = nx; q.y = ny; q.z = nz; }
+    q.t -= dt; const s = q.s*Math.min(1, q.t*4); fpBoxMesh(o, m4T(q.x, q.y, q.z), [-s,-s,-s], [s,s,s], 43, q.c);
+  }
+  fx.pt = fx.pt.filter(q => q.t > 0);
+  for(const d of fx.dc){ const k = d.k, u = (k+1) % 3, w = (k+2) % 3; fpQuad(o, [[-1,1],[1,1],[1,-1],[-1,-1]].map(([a, b]) => { const v = d.p.slice(); v[k] += d.s*.012; v[u] += a*.08; v[w] += b*.08; return v; }), 27, 1, 1, 1); }
+  for(const P of sh) fpQuad(o, P, 28, 1, 1, 1);   // 반투명 그림자는 맨 끝에
+  if(o.n) fpDrawBuf(fpDyn, o.a.subarray(0, o.n), o.n/8);
   if(!dead){
-    gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(uM, false, P);
-    const v = []; fpViewModel(v, me); fpDrawBuf(fpDyn, new Float32Array(v), v.length/8);
+    gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(uM, false, P); gl.uniform4f(uL, .17, -.2, -1.1, fx.mf > 0 ? 1.4 : 0);
+    const v = fpVmO; v.n = 0; fpViewModel(v, me, lamp(me.dx, me.dz)); fpDrawBuf(fpDyn, v.a.subarray(0, v.n), v.n/8);
   }
   fpDrawHud(W, H, VP, me, dt);
 }
