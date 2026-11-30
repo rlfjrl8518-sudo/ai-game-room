@@ -222,8 +222,6 @@ addGame({
         <div class="seg" id="pkCount"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4" aria-pressed="true">4명</button></div></div>
       <div class="group"><span class="label">AI 난이도</span>
         <div class="seg" id="pkLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
-      <div class="group"><span class="label">온라인 빈 자리</span>
-        <div class="seg" id="pkFill"><button data-v="1" aria-pressed="true">AI로 채우기</button><button data-v="0">사람만</button></div></div>
       <div class="row"><button class="btn primary" id="pkNew">새 게임</button></div>
       <details class="pk-rank"><summary>족보 보기 (센 순서)</summary><ol id="pkRanks">${[
         ['로열 스트레이트 플러시','같은 무늬 10·J·Q·K·A'], ['스트레이트 플러시','같은 무늬로 5장 연속'], ['포카드','같은 숫자 4장'], ['풀하우스','같은 숫자 3장 + 2장'],
@@ -242,7 +240,6 @@ const setV = v => { V = v; deadline = v.left ? Date.now() + v.left * 1000 : 0; }
 const pkT = {w:0, l:0, d:0};
 const level = seg($('#pkLevel'), () => {});
 const count = seg($('#pkCount'), () => { if(!online) pkNew(); });
-const fill = seg($('#pkFill'), () => { if(online?.host) pkNew(); });
 const mySeat = () => online ? online.seat : 0;
 const nm = i => i === mySeat() ? '나' : V.P[i].name;
 const won = n => n.toLocaleString('ko-KR');
@@ -253,7 +250,7 @@ function pkNew(){
   const ps = [];
   if(!online){ ps.push({name:'나'}); for(let k=1;k<+count();k++) ps.push({name:'AI '+k, ai:true}); }
   else {
-    const hs = Math.min(online.seats, 4), n = +fill() ? 4 : hs;   // 5번째 사람부터는 구경
+    const hs = Math.min(online.seats, 4), n = hs;   // 온라인은 사람끼리만 (5번째 사람부터는 구경)
     for(let i=0;i<n;i++) ps.push(i < hs ? {name: i ? '손님 '+i : '방장'} : {name:'AI '+(i-hs+1), ai:true});
   }
   S = newTable(ps); startHand(S); tick();

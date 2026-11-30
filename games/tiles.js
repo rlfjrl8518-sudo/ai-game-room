@@ -205,7 +205,7 @@ addGame({
     <div class="status" id="tlStatus"><div class="who"></div><div class="sub"></div></div>
     <div class="group"><span class="label">규칙 (빠른 판 = 10장·첫 등록 15)</span>
       <div class="seg" id="tlMode"><button data-v="1" aria-pressed="true">빠른 판</button><button data-v="0">정식</button></div></div>
-    <div class="group"><span class="label">인원 (빈 자리는 AI)</span>
+    <div class="group"><span class="label">인원 (혼자 할 때)</span>
       <div class="seg" id="tlN"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4" aria-pressed="true">4명</button></div></div>
     <div class="group"><span class="label">AI 난이도</span>
       <div class="seg" id="tlLvl"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
@@ -234,7 +234,8 @@ const name = i => i === me() ? '나' : i < pub.humans ? `${i + 1}번${i === 0 ? 
 function newGame(){
   if(!isHost()){ send({t:'tlnew'}); return; }
   const humans = online ? Math.min(online.seats, 4) : 1;   // 5번째 사람부터는 구경
-  G = deal(Math.max(humans, +tlN()), Math.random, tlMode() === '1'); G.humans = humans; G.gid = Date.now();
+  G = deal(online ? humans : Math.max(humans, +tlN()), Math.random,   // 온라인은 사람끼리만
+    tlMode() === '1'); G.humans = humans; G.gid = Date.now();
   broadcast();
 }
 function broadcast(){

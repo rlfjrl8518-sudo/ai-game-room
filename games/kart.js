@@ -278,7 +278,7 @@ addGame({
         <div class="seg" id="ktTr"><button data-v="0" aria-pressed="true">꽃길 서킷</button><button data-v="1">눈꽃 고개</button><button data-v="2">달빛 항구</button></div></div>
       <div class="group"><span class="label">바퀴 수</span>
         <div class="seg" id="ktLaps"><button data-v="0" aria-pressed="true">트랙 기본</button><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
-      <div class="group"><span class="label">카트 수 (빈자리는 AI)</span>
+      <div class="group"><span class="label">카트 수 (혼자 할 때)</span>
         <div class="seg" id="ktN"><button data-v="2">2</button><button data-v="4" aria-pressed="true">4</button><button data-v="8">8</button></div></div>
       <div class="group"><span class="label">AI 난이도</span>
         <div class="seg" id="ktLvl"><button data-v="0" aria-pressed="true">쉬움</button><button data-v="1">보통</button><button data-v="2">어려움</button></div></div>
@@ -313,7 +313,7 @@ function ktSync(cfg, n){   // 손님: 방장 설정을 그대로 보여 줌
 // 새 경주 (방장·혼자). 사람은 seat 순서대로 카트 번호 = 색, 빈자리는 AI
 function ktNew(){
   if(online && !online.host){ G = null; ktUpdate(); return; }
-  const humans = online ? Math.min(online.seats, 8) : 1, n = Math.max(+ktN(), humans), roster = [];
+  const humans = online ? Math.min(online.seats, 8) : 1, n = online ? humans : Math.max(+ktN(), humans), roster = [];   // 온라인은 AI 없이 사람끼리만
   for(let i=0; i<n; i++) roster.push(i < humans ? i : -1);
   const cfg = {tr:+ktTr(), laps:+ktLaps(), lvl:+ktLvl()};
   ktBegin(cfg, roster);

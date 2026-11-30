@@ -317,7 +317,7 @@ addGame({
         <div class="seg" id="fpMode"><button data-v="0" aria-pressed="true">라이플</button><button data-v="1">칼전</button></div></div>
       <div class="group"><span class="label">맵</span>
         <div class="seg" id="fpMap"><button data-v="0" aria-pressed="true">창고</button><button data-v="1">정원 (칼전)</button></div></div>
-      <div class="group"><span class="label">인원 (팀당)</span>
+      <div class="group"><span class="label">인원 (팀당 · 혼자 할 때)</span>
         <div class="seg" id="fpSize"><button data-v="1">1:1</button><button data-v="2">2:2</button><button data-v="3" aria-pressed="true">3:3</button><button data-v="4">4:4</button></div></div>
       <div class="group"><span class="label">봇 난이도</span>
         <div class="seg" id="fpLvl"><button data-v="0" aria-pressed="true">쉬움</button><button data-v="1">보통</button><button data-v="2">어려움</button></div></div>
@@ -348,9 +348,9 @@ function fpSyncSegs(cfg){   // 손님: 방장 설정을 그대로 보여 줌
 // 새 경기 (방장·혼자). 사람은 seat 짝수 빨강·홀수 파랑, 빈자리는 봇
 function fpNew(){
   if(online && !online.host){ G = null; fpUpdate(); return; }
-  const humans = online ? online.seats : 1, size = Math.max(+fpSize(), Math.ceil(humans/2)), cnt = [0,0,0], roster = [];
+  const humans = online ? online.seats : 1, size = online ? Math.ceil(humans/2) : +fpSize(), cnt = [0,0,0], roster = [];
   for(let s=0; s<humans; s++){ const t = s % 2 ? 2 : 1; roster.push([t, s]); cnt[t]++; }
-  for(const t of [1,2]) while(cnt[t] < size){ roster.push([t, -1]); cnt[t]++; }
+  if(!online) for(const t of [1,2]) while(cnt[t] < size){ roster.push([t, -1]); cnt[t]++; }   // 온라인은 봇 없이 사람끼리만
   const cfg = {map:+fpMap(), mode:+fpMode(), size, lvl:+fpLvl()};
   fpBegin(cfg, roster);
   if(online) send({t:'fpc', cfg, roster});
