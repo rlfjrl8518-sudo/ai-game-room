@@ -936,9 +936,11 @@ $('#helpBtn').onclick = () => { $('#help').hidden = !$('#help').hidden; $('#help
 addEventListener('hashchange', helpShow);
 addEventListener('DOMContentLoaded', helpShow);
 // 웹 주소에서 열면 '바탕화면에 설치' 버튼 → 브라우저가 앱 아이콘을 만들어 줌
-let installEv = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; $('#install').hidden = false; });
-$('#install').onclick = () => { installEv?.prompt(); installEv = null; $('#install').hidden = true; };
+// 입장 화면(.installBtn)에도 같은 버튼
+window.installEv = null;
+const installBtns = () => document.querySelectorAll('#install,.installBtn');
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; installBtns().forEach(b => b.hidden = false); });
+document.addEventListener('click', e => { if(!e.target.closest('#install,.installBtn')) return; installEv?.prompt(); installEv = null; installBtns().forEach(b => b.hidden = true); });
 </script>
 <script src="games/football.js"></script>
 <script src="games/spot.js"></script>
@@ -946,5 +948,6 @@ $('#install').onclick = () => { installEv?.prompt(); installEv = null; $('#insta
 <script src="games/artillery.js"></script>
 <script src="games/poker.js"></script>
 <script src="games/tiles.js"></script>
-<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="lobby.js"></script>

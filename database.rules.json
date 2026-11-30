@@ -1,0 +1,25 @@
+{
+  "rules": {
+    "rooms": {
+      "$key": {
+        ".read": true,
+        "people": {
+          "$id": {
+            ".write": true,
+            ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 12"
+          }
+        },
+        "calls": {
+          "$to": { "$from": { ".write": true } }
+        },
+        "chat": {
+          ".indexOn": ["at"],
+          "$m": {
+            ".write": "!data.exists()",
+            ".validate": "newData.child('text').isString() && newData.child('text').val().length <= 200 && newData.child('name').isString() && newData.child('name').val().length <= 12"
+          }
+        }
+      }
+    }
+  }
+}
