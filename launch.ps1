@@ -27,7 +27,8 @@ public static class W {
 $title = '미니몰래게임 데스크톱'
 $edge  = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 if (-not (Test-Path $edge)) { $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }
-$page  = 'file:///' + ("$PSScriptRoot\index.html" -replace '\\','/')
+# 구글 로그인은 웹 주소에서만 됨
+$page  = 'https://rlfjrl8518-sudo.github.io/ai-game-room/'
 
 $hwnd = [W]::Find($title)
 if ($hwnd -eq [IntPtr]::Zero) {

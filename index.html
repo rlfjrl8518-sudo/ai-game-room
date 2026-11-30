@@ -73,6 +73,24 @@ canvas.board.court{aspect-ratio:16/9;border-radius:10px;cursor:default}
 #help .hk span:first-child{color:var(--muted);flex:none}
 #help p{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
 #help .x{all:unset;position:absolute;top:8px;right:10px;cursor:pointer;color:var(--muted)}
+#gate{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center}
+#gate .box{text-align:center;display:grid;gap:14px;justify-items:center}
+#gate .box b{font-family:var(--f-display);font-size:56px;color:var(--accent);text-shadow:3px 3px 0 #c8553d;transform:rotate(-2deg)}
+#gate p{margin:0;color:var(--muted)}
+#me,#people{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#me img,#people img{border-radius:50%;vertical-align:middle}
+.who{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px 4px 3px 8px;font-size:13px}
+.who .btn{padding:3px 10px;font-size:12px}
+#chat{position:fixed;left:16px;bottom:16px;z-index:9;width:min(300px,calc(100vw - 32px));background:var(--panel);border:2px solid var(--accent);border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);display:grid;gap:8px}
+#chat b{color:var(--accent)}
+#chatLog{height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;font-size:14px}
+#chatLog div{background:var(--bg);border-radius:10px;padding:4px 10px;align-self:flex-start;max-width:90%;word-break:break-all}
+#chatLog div.mine{align-self:flex-end;background:#3a2f1c}
+#chatLog span{display:block;font-size:11px;color:var(--muted)}
+#chatForm{display:flex;gap:6px}
+#chatIn{flex:1;min-width:0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit}
+#chat .x{all:unset;position:absolute;top:8px;right:10px;cursor:pointer;color:var(--muted)}
+
 kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line);border-bottom-width:3px;border-radius:5px;padding:0 6px;margin:0 2px}
 .back{all:unset;cursor:pointer;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-weight:600}
 .back:hover{border-color:var(--accent)} .back:focus-visible,.card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -90,13 +108,17 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
 <div class="wrap">
   <header>
     <h1><small>AI랑 · 친구랑 몰래 한 판 ✌</small>미니몰래게임</h1>
-    <span style="display:flex;gap:8px"><button class="back" id="helpBtn" hidden>❓ 설명보기</button><button class="back" id="install" hidden>📌 바탕화면에 설치</button><button class="back" id="back" hidden>← 게임 목록</button></span>
+    <span style="display:flex;gap:8px"><button class="back" id="chatBtn" hidden>💬 채팅</button><button class="back" id="helpBtn" hidden>❓ 설명보기</button><button class="back" id="install" hidden>📌 바탕화면에 설치</button><button class="back" id="back" hidden>← 게임 목록</button></span>
   </header>
   <div id="help" hidden></div>
+  <div id="gate" hidden></div>
+  <div id="chat" hidden><button class="x" aria-label="닫기">✕</button><b>채팅</b><div id="chatLog"></div>
+    <form id="chatForm"><input id="chatIn" maxlength="200" placeholder="할 말" autocomplete="off"><button class="btn primary">보내기</button></form></div>
 
   <div class="net">
-    <button class="btn" id="invite">친구 초대 링크 만들기</button>
-    <div class="msg" id="netMsg">링크를 보내면 상대는 로그인 없이 바로 들어와 게임을 함께 할 수 있어요. 고른 게임은 상대 화면에도 같이 열려요.</div>
+    <div id="me"></div>
+    <div id="people"></div>
+    <div class="msg" id="netMsg">접속 중인 친구 옆 <b>같이 하기</b>를 누르면 바로 한 판. 고른 게임은 모두 같이 바뀌어요.</div>
   </div>
 
 
@@ -282,7 +304,7 @@ const netMsg = t => { $('#netMsg').innerHTML = t; };
 const netResetAll = () => { gNew(); aNew(); vNew(); NET_RESETS.forEach(f => f()); };
 function netReady(){
   const two = online.seat <= 1 ? ` · 2인 게임에선 <b>${online.me===1?'흑·빨강 (선수)':'백·파랑 (후수)'}</b>` : ' · 2인 게임은 구경, 여러 명 게임은 참가';
-  netMsg(`<b>친구와 연결됨 · ${online.seats}명</b> · 나는 ${online.host ? '방장' : (online.seat+1) + '번'}${two} · 게임을 고르면 모두 같이 바뀌어요.${online.host && online.seats < 4 && window.inviteUrl ? `<br>더 부르려면 같은 링크: <b>${window.inviteUrl}</b>` : ''}`);
+  netMsg(`<b>친구와 연결됨 · ${online.seats}명</b> · 나는 ${online.host ? '방장' : (online.seat+1) + '번'}${two} · 게임을 고르면 모두 같이 바뀌어요.${online.host && online.seats < 4 ? '<br>더 부르려면 접속자 목록에서 같이 하기' : ''}`);
   for(const el of document.querySelectorAll('.seg[data-side]')) el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v===online.me));
   netResetAll();
 }
@@ -321,38 +343,24 @@ function guestAttach(conn){
   });
   conn.on('close', () => { online = null; netMsg('방장이 나갔어요. AI 대국으로 돌아갑니다.'); netResetAll(); });
 }
-$('#invite').onclick = () => {
-  if(online || $('#inviteUrl')) return;
-  netMsg('링크 만드는 중…');
-  const peer = new Peer();
-  peer.on('open', id => {
-    // 바탕화면 앱(file://)에서 만든 링크도 상대가 열 수 있게 웹 주소로
-    const base = location.protocol==='file:' ? 'https://rlfjrl8518-sudo.github.io/ai-game-room/' : location.href.split(/[?#]/)[0];
-    const url = base + '?room=' + id;
-    // 복사는 버튼 클릭(사용자 동작) 안에서 해야 브라우저가 허용함
-    netMsg(`이 링크를 친구들에게 보내세요 (최대 3명). 들어오면 바로 시작해요. 이 창은 닫지 마세요.
-      <div class="row" style="margin-top:6px"><input id="inviteUrl" readonly value="${url}" style="flex:1;min-width:0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit">
-      <button class="btn primary" id="copyUrl" style="flex:none;padding:6px 14px">복사</button></div>`);
-    const inp = $('#inviteUrl'), btn = $('#copyUrl');
-    inp.onfocus = () => inp.select();
-    btn.onclick = () => {
-      // execCommand는 동기라 Edge 앱 창·file://에서도 확실히 동작. 안 되면 Clipboard API로
-      inp.focus(); inp.select();
-      let ok = false; try { ok = document.execCommand('copy'); } catch {}
-      if(!ok) navigator.clipboard?.writeText(url).catch(() => {});
-      btn.textContent = ok ? '복사됨' : '선택됨 · Ctrl+C'; setTimeout(() => btn.textContent = '복사', 1800);
-    };
-    window.inviteUrl = url;
-  });
-  peer.on('connection', hostAttach);
-  peer.on('error', e => netMsg('연결 오류: ' + e.type));
-};
-const room = new URLSearchParams(location.search).get('room');
-if(room){
+// 방 열기(방장): Peer 하나를 열어 두고 그 id를 cb로. 같이 하기 누를 때마다 같은 방으로 부름
+let hostPeer = null, hostId = null;
+function hostOpen(cb){
+  if(hostId) return cb(hostId);
+  if(!hostPeer){
+    hostPeer = new Peer();
+    hostPeer.on('connection', hostAttach);
+    hostPeer.on('error', e => netMsg('연결 오류: ' + e.type));
+  }
+  hostPeer.on('open', id => { hostId = id; cb(id); });
+}
+// 방 들어가기(손님)
+function guestJoin(room){
+  if(online) return netMsg('이미 다른 사람과 연결돼 있어요.');
   netMsg('방에 연결 중…');
   const peer = new Peer();
   peer.on('open', () => guestAttach(peer.connect(room, {reliable:true})));
-  peer.on('error', e => netMsg(e.type==='peer-unavailable' ? '방이 없어요. 초대한 사람이 창을 닫았는지 확인해 주세요.' : '연결 오류: ' + e.type));
+  peer.on('error', e => netMsg(e.type==='peer-unavailable' ? '방이 없어요. 부른 사람이 창을 닫았나 봐요.' : '연결 오류: ' + e.type));
 }
 
 /* ================= 오목 ================= */
@@ -932,3 +940,5 @@ $('#install').onclick = () => { installEv?.prompt(); installEv = null; $('#insta
 <script src="games/artillery.js"></script>
 <script src="games/poker.js"></script>
 <script src="games/tiles.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="lobby.js"></script>
