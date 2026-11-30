@@ -1,4 +1,4 @@
-﻿# AI 대국실 실행기: 게임 창을 띄우고, 투명도·항상 위 조절 패널을 붙인다.
+﻿# 미니몰래게임 실행기: 게임 창을 띄우고, 투명도·항상 위 조절 패널을 붙인다.
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -24,7 +24,7 @@ public static class W {
 }
 "@
 
-$title = 'AI 대국실 데스크톱'
+$title = '미니몰래게임 데스크톱'
 $edge  = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 if (-not (Test-Path $edge)) { $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }
 $page  = 'file:///' + ("$PSScriptRoot\index.html" -replace '\\','/')
@@ -43,7 +43,7 @@ function Set-Alpha($pct) { [W]::SetLayeredWindowAttributes($hwnd, 0, [byte][math
 function Set-Top($on)    { [W]::SetWindowPos($hwnd, [IntPtr]$(if ($on) { -1 } else { -2 }), 0, 0, 0, 0, 3) | Out-Null }
 
 $f = New-Object Windows.Forms.Form
-$f.Text = '대국실 창 조절'; $f.TopMost = $true; $f.FormBorderStyle = 'FixedToolWindow'
+$f.Text = '미니몰래게임 창 조절'; $f.TopMost = $true; $f.FormBorderStyle = 'FixedToolWindow'
 $f.ClientSize = '260,110'; $f.StartPosition = 'Manual'
 $f.Location = New-Object Drawing.Point(([Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Right - 280), 40)
 $f.Font = New-Object Drawing.Font('Malgun Gothic', 9)
