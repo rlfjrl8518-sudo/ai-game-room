@@ -2,7 +2,7 @@
 // ponytail: 온라인은 발사 정보(vx,vy)만 주고받고 양쪽이 같은 고정 스텝 물리로 계산(사칙연산+sqrt만 써서 결정적). 어긋나는 일이 생기면 턴 끝에 상태 동기화 추가
 (() => {
 // [core] 규칙·물리 (DOM 없음 — node 자체 점검은 이 블록만 떼어 씀)
-const WW = 1200, WH = 500, GRAV = 0.12, VK = 0.12, WIND_K = 0.0025, TR = 12, FUEL = 90, SUB = 4, OUT = 'out';
+const WW = 1200, WH = 500, VK = 0.12, WIND_K = 0.0025, TR = 12, FUEL = 90, SUB = 4, OUT = 'out';
 const WEAPONS = [
   {name:'기본탄', r:30, dmg:35},
   {name:'대형탄', r:62, dmg:55},
@@ -11,25 +11,42 @@ const WEAPONS = [
 const dist = (x, y) => Math.sqrt(x*x + y*y);
 // 시드 난수 (mulberry32) — 지형·바람은 이것만 씀
 function rng(seed){ let a = seed>>>0; return () => { a = (a + 0x6D2B79F5)>>>0; let t = a; t = Math.imul(t ^ t>>>15, t | 1); t ^= t + Math.imul(t ^ t>>>7, t | 61); return ((t ^ t>>>14)>>>0) / 4294967296; }; }
-// 언덕 지형: 세 단계 굵기의 무작위 점을 부드럽게 이음. h[x] = 땅 표면 y (아래로 갈수록 큼)
-function terrain(r){
+// 맵: 판 시드로 정해짐(온라인도 자동으로 같음). 지형 모양·중력·바람 세기·색이 다름
+const MAPS = [
+  {name:'노을 언덕', shape:'hills', grav:.12, wind:10, sky:['#22345a','#c9876a','#e8b07a'], ground:['#8a6a3c','#4b3520'], top:'#6f9a3a'},
+  {name:'붉은 협곡', shape:'canyon', grav:.12, wind:8, sky:['#2b4a7a','#e9a35a','#f3c27a'], ground:['#b5552d','#6b2c17'], top:'#e08a4a'},
+  {name:'눈 덮인 산', shape:'peak', grav:.12, wind:14, sky:['#3b5b8c','#a9c4e0','#e6eef6'], ground:['#8d97a6','#4c5563'], top:'#ffffff'},
+  {name:'두 섬', shape:'islands', grav:.12, wind:10, sky:['#1e5a8a','#7cc3e8','#bfe6f5'], ground:['#d9c07a','#8a6a3c'], top:'#55a84a', water:true},
+  {name:'달 (중력 반)', shape:'moon', grav:.06, wind:0, sky:['#05060c','#101428','#1b2040'], ground:['#9aa0aa','#4e535c'], top:'#c9ced6', stars:true},
+];
+const mapOf = seed => MAPS[(seed>>>0) % MAPS.length];
+// 지형: 세 단계 굵기의 무작위 점을 부드럽게 이은 언덕 + 맵 모양. h[x] = 땅 표면 y (아래로 갈수록 큼, WH면 땅 없음)
+function terrain(r, shape){
   const oct = (step, amp) => { const p = []; for(let i=0;i<=WW/step+1;i++) p.push((r()*2-1)*amp);
     return x => { const i = Math.floor(x/step), t = x/step - i, s = t*t*(3-2*t); return p[i] + (p[i+1]-p[i])*s; }; };
   const a = oct(300, 110), b = oct(100, 40), c = oct(40, 10), h = new Array(WW+1);
-  for(let x=0;x<=WW;x++) h[x] = Math.max(WH*.25, Math.min(WH*.88, WH*.6 + a(x) + b(x) + c(x)));
+  const sm = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x-e0)/(e1-e0))); return t*t*(3-2*t); };
+  for(let x=0;x<=WW;x++){
+    let y = WH*.6 + a(x) + b(x) + c(x);
+    if(shape==='canyon'){ const d = Math.abs(x - WW/2); y = WH*.4 + b(x)*.4 + c(x) + (WH*.45)*(1 - sm(90, 150, d)); }   // 높은 절벽 둘, 가운데 깊은 골짜기
+    if(shape==='peak'){ const u = Math.min(1, Math.abs(x-WW/2)/330); y = WH*.82 + b(x)*.5 + c(x) - 300*(1-u*u)*(1-u*u); }   // 가운데 큰 산 → 넘겨 쏘기 (결정적이게 사칙연산만)
+    if(shape==='islands'){ const d = Math.abs(x - WW/2); y = WH*.62 + a(x)*.4 + b(x)*.5 + c(x) + 260*(1 - sm(150, 260, d)); }   // 가운데는 바다
+    if(shape==='moon'){ y = WH*.62 + a(x)*.5 + b(x)*.6 + c(x)*.5; for(const cx of [240, 600, 960]){ const d = (x-cx)/70; if(Math.abs(d) < 1) y += 45*(1-d*d); } }   // 분화구
+    h[x] = Math.max(WH*.2, Math.min(shape==='islands' ? WH : WH*.88, y));
+  }
   return h;
 }
 const surf = (G, x) => G.h[Math.max(0, Math.min(WW, Math.round(x)))];
 function artInit(seed){
-  const r = rng(seed), h = terrain(r);
+  const map = mapOf(seed), r = rng(seed), h = terrain(r, map.shape);
   const x1 = Math.round(WW*(.07 + r()*.12)), x2 = Math.round(WW*(.93 - r()*.12));
   const tank = (x, ang, face) => ({x, y:h[x], hp:100, ang, face, pow:0, last:0, fuel:FUEL, ammo:[Infinity, 1, 2], dead:false});
-  const G = {seed, h, tanks:[null, tank(x1, 45, 1), tank(x2, 135, -1)], turn:1, n:0, wind:0, shells:[], trails:[], phase:'aim', wait:0, over:false, winner:0, ev:[]};
+  const G = {seed, map, h, tanks:[null, tank(x1, 45, 1), tank(x2, 135, -1)], turn:1, n:0, wind:0, shells:[], trails:[], phase:'aim', wait:0, over:false, winner:0, ev:[]};
   artWind(G);
   return G;
 }
 // 바람: 판 시드 + 턴 번호로 결정 (-10 ~ 10)
-function artWind(G){ G.wind = Math.round((rng(G.seed*31 + G.n*7919 + 1)()*2-1)*10); }
+function artWind(G){ G.wind = Math.round((rng(G.seed*31 + G.n*7919 + 1)()*2-1)*G.map.wind); }
 const vel = (ang, pow) => { const a = ang*Math.PI/180, v = pow*VK; return [Math.cos(a)*v, -Math.sin(a)*v]; };
 // 이동: 1칸씩, 연료 1 소모, 가파른 오르막은 못 감. 움직이는 쪽으로 포신도 돌아감
 function artMove(G, dir){
@@ -54,7 +71,7 @@ function shellTick(G, s){
     for(const i of [1,2]){ const t = G.tanks[i]; if(!t.dead && dist(s.x-t.x, s.y-t.y+6) < TR) return {x:s.x, y:s.y, direct:i}; }
     if(s.y >= surf(G, s.x)) return {x:s.x, y:s.y, direct:0};
   }
-  s.vx += G.wind*WIND_K; s.vy += GRAV;
+  s.vx += G.wind*WIND_K; s.vy += G.map.grav;
   return null;
 }
 // 폭발: 직격은 최대 피해, 근처는 거리에 따라 줄어듦. 땅은 원 모양으로 파이고 위쪽 흙은 아래로 내려앉음
@@ -159,12 +176,12 @@ const T = {w:0, l:0, d:0};
 const level = seg($('#artLevel'), ()=>{}), weap = seg($('#artWeap'), ()=>{});
 const side = seg($('#artSide'), v => { if(online) netSide(+v); else start(newSeed()); });
 const me = () => online ? (online.seat > 1 ? 0 : online.me) : +side();
-const newSeed = () => Math.floor(Math.random()*2147483647);
-let G = null, ai = null, charging = false, mouseDown = false, fx = [], nums = [], shake = 0, cloud = 0, sentM = '', frame = 0, uiSig = '', counted = false;
+const newSeed = () => { let s; do s = Math.floor(Math.random()*2147483647); while(G && mapOf(s) === G.map); return s; };   // 매판 다른 맵
+let G = null, mapAt = 0, ai = null, charging = false, mouseDown = false, fx = [], nums = [], shake = 0, cloud = 0, sentM = '', frame = 0, uiSig = '', counted = false;
 let loopOn = false, last = 0, acc = 0;
 
 function start(seed){
-  G = artInit(seed); ai = null; charging = false; fx = []; nums = []; counted = false; uiSig = '';
+  G = artInit(seed); mapAt = performance.now(); ai = null; charging = false; fx = []; nums = []; counted = false; uiSig = '';
   setWeap(0); tally($('#artTally'), T); ui(); draw();
 }
 // 온라인: 방장이 시드를 정해 보냄 (손님은 받을 때까지 대기)
@@ -316,11 +333,13 @@ function draw(){
   c.scale(k, k);
   if(shake > .3) c.translate((Math.random()-.5)*shake, (Math.random()-.5)*shake);
   // 하늘·해·구름 (구름은 바람 따라 흐름)
-  let g = c.createLinearGradient(0, 0, 0, WH); g.addColorStop(0, '#22345a'); g.addColorStop(.7, '#c9876a'); g.addColorStop(1, '#e8b07a');
+  const M = G ? G.map : MAPS[0];
+  let g = c.createLinearGradient(0, 0, 0, WH); g.addColorStop(0, M.sky[0]); g.addColorStop(.7, M.sky[1]); g.addColorStop(1, M.sky[2]);
   c.fillStyle = g; c.fillRect(-20, -20, WW+40, WH+40);
-  c.fillStyle = 'rgba(255,227,168,.75)'; c.beginPath(); c.arc(960, 90, 34, 0, 7); c.fill();
+  if(M.stars){ c.fillStyle = 'rgba(255,255,255,.8)'; for(let i=0;i<60;i++) c.fillRect((i*197)%WW, (i*89)%(WH*.6), 2, 2); c.fillStyle = 'rgba(120,170,255,.8)'; c.beginPath(); c.arc(960, 90, 30, 0, 7); c.fill(); }   // 별 + 지구
+  else { c.fillStyle = 'rgba(255,227,168,.75)'; c.beginPath(); c.arc(960, 90, 34, 0, 7); c.fill(); }
   if(G) cloud = (cloud + G.wind*.04 + WW+300) % (WW+300);
-  c.fillStyle = 'rgba(255,255,255,.22)';
+  c.fillStyle = M.stars ? 'rgba(0,0,0,0)' : 'rgba(255,255,255,.22)';
   for(const [x, y, s] of [[100, 70, 1], [480, 45, .7], [820, 110, 1.2], [1100, 60, .8]]){
     const cx = (x + cloud) % (WW+300) - 150;
     c.beginPath(); c.ellipse(cx, y, 60*s, 16*s, 0, 0, 7); c.ellipse(cx+30*s, y-10*s, 36*s, 16*s, 0, 0, 7); c.fill();
@@ -330,10 +349,12 @@ function draw(){
   c.beginPath(); c.moveTo(0, WH+20);
   for(let x=0; x<=WW; x+=2) c.lineTo(x, G.h[x]);
   c.lineTo(WW, WH+20); c.closePath();
-  g = c.createLinearGradient(0, WH*.25, 0, WH); g.addColorStop(0, '#8a6a3c'); g.addColorStop(1, '#4b3520');
+  g = c.createLinearGradient(0, WH*.25, 0, WH); g.addColorStop(0, M.ground[0]); g.addColorStop(1, M.ground[1]);
   c.fillStyle = g; c.fill();
   c.beginPath(); for(let x=0; x<=WW; x+=2) G.h[x] < WH ? c.lineTo(x, G.h[x]) : c.moveTo(x, WH);
-  c.strokeStyle = '#6f9a3a'; c.lineWidth = 5; c.stroke();
+  c.strokeStyle = M.top; c.lineWidth = 5; c.stroke();
+  if(M.water){ const t = performance.now()/600; c.fillStyle = 'rgba(40,120,200,.75)'; c.beginPath(); c.moveTo(0, WH+20);   // 출렁이는 바다
+    for(let x=0; x<=WW; x+=10) c.lineTo(x, WH-16 + Math.sin(x/40 + t)*3); c.lineTo(WW, WH+20); c.fill(); }
   // 궤적
   c.fillStyle = 'rgba(255,255,255,.55)';
   for(const tr of [...G.trails.filter(Boolean), ...G.shells.map(s => s.trail)]) for(let j=0; j<tr.length; j+=6){ c.beginPath(); c.arc(tr[j], tr[j+1], 1.6, 0, 7); c.fill(); }
@@ -378,6 +399,8 @@ function draw(){
     if(t.last){ c.fillStyle = '#fff'; c.fillRect(gx + gw*t.last/100 - 1, gy-4, 2, 22); }
     c.textAlign = 'left'; txt(c, `힘 ${Math.round(t.pow)}`, gx + gw + 14, gy + 8, 15, TEAM[G.turn]);
   }
+  const mt = (performance.now() - mapAt)/2200;
+  if(mt < 1){ c.save(); c.globalAlpha = Math.min(1, (1-mt)*3); c.textAlign = 'center'; txt(c, '🗺 ' + G.map.name, WW/2, WH*.22, 40, '#fff'); c.restore(); }
   if(G.over){ c.textAlign = 'center'; txt(c, G.winner ? `${tName(G.winner)} 승리!` : '무승부', WW/2, WH*.4, 56, '#fff'); }
 }
 addEventListener('resize', draw);
