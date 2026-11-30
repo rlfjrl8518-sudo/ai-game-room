@@ -34,13 +34,20 @@ function eval7(cards){
   if(g[0][0] === 2) return score(1, [g[0][1], ...rest(1).slice(0,3)]);
   return score(0, rest(0));
 }
+// 점수 → "원페어 (K)" 같은 쉬운 이름
+function handLabel(s){
+  const c = catOf(s), a = RANK_TXT[(s >> 16) & 15], b = RANK_TXT[(s >> 12) & 15];
+  const d = c === 9 ? '' : [1, 3, 7].includes(c) ? a : c === 2 || c === 6 ? a + '·' + b : a + ' 하이';
+  return CAT[c] + (d ? ` (${d})` : '');
+}
 function shuffled(){ const d = [...Array(52).keys()]; for(let i=51;i>0;i--){ const j = Math.random()*(i+1)|0; [d[i], d[j]] = [d[j], d[i]]; } return d; }
 
 /* ---------- 테이블 진행 ---------- */
+const AFK = 20;   // 온라인 사람 차례 제한(초), 방장이 집행
 const START = 1000, SB_LV = [10,15,25,50,75,100,150,200,300,400,500,750,1000], LV_HANDS = 5;   // 5판마다 블라인드 오름
 function newTable(players){
   return {P: players.map(p => ({name:p.name, ai:!!p.ai, chips:START, bet:0, total:0, folded:false, allin:false, out:false, acted:false, say:'', hole:[]})),
-    dealer:-1, hand:0, board:[], deck:[], street:0, turn:-1, curBet:0, minRaise:20, sb:10, bb:20, done:true, over:false, winner:-1, reveal:false, result:null};
+    dealer:-1, hand:0, board:[], deck:[], street:0, turn:-1, runout:false, curBet:0, minRaise:20, sb:10, bb:20, done:true, over:false, winner:-1, reveal:false, result:null};
 }
 const nextIdx = (S, i, ok) => { const n = S.P.length; for(let k=1;k<=n;k++){ const j = (i+k+n)%n; if(ok(S.P[j])) return j; } return -1; };
 const inHand = p => !p.out && !p.folded;
@@ -65,7 +72,7 @@ function startHand(S){
   S.sb = SB_LV[Math.min(SB_LV.length-1, ((S.hand-1)/LV_HANDS)|0)]; S.bb = S.sb*2;
   for(const p of S.P) Object.assign(p, {bet:0, total:0, folded:p.out, allin:false, acted:false, say:'', hole:[]});
   S.dealer = nextIdx(S, S.dealer, p => !p.out);
-  S.deck = shuffled(); S.board = []; S.street = 0; S.reveal = false; S.result = null; S.done = false;
+  S.deck = shuffled(); S.board = []; S.street = 0; S.reveal = S.runout = false; S.result = null; S.done = false;
   for(const p of S.P) if(!p.out) p.hole = [S.deck.pop(), S.deck.pop()];
   const live = S.P.filter(p => !p.out).length;
   const sbI = live === 2 ? S.dealer : nextIdx(S, S.dealer, p => !p.out), bbI = nextIdx(S, sbI, p => !p.out);   // 헤즈업은 딜러가 SB
@@ -102,14 +109,22 @@ function advance(S){
   for(const p of S.P){ p.bet = 0; p.acted = false; if(canAct(p)) p.say = ''; }
   S.curBet = 0; S.minRaise = S.bb;
   if(S.street === 3) return endHand(S);
+  if(S.P.filter(canAct).length <= 1){ S.reveal = S.runout = true; S.turn = -1; return; }   // 올인 승부: 패 공개 후 runStep으로 한 장씩
   S.street++;
   S.deck.pop();   // 번 카드
   for(let k = S.street===1 ? 3 : 1; k>0; k--) S.board.push(S.deck.pop());
-  if(roundOver(S)) return advance(S);   // 올인이라 더 베팅할 사람이 없으면 끝까지 깔기
   S.turn = nextIdx(S, S.dealer, p => needs(S, p));
 }
+// 올인 승부 진행: 보드 한 장 (스트리트 첫 장 앞엔 번 카드), 5장 다 깔렸으면 쇼다운
+function runStep(S){
+  const b = S.board.length;
+  if(!S.runout) return;
+  if(b === 5) return endHand(S);
+  if(b === 0 || b >= 3) S.deck.pop();
+  S.board.push(S.deck.pop()); S.street = Math.max(1, b - 1);
+}
 function endHand(S){
-  S.done = true; S.turn = -1;
+  S.done = true; S.turn = -1; S.runout = false;
   const n = S.P.length, ids = S.P.map((p, i) => i).filter(i => inHand(S.P[i])), wins = new Array(n).fill(0);
   let name = '';
   if(ids.length === 1) wins[ids[0]] = potOf(S);
@@ -129,7 +144,7 @@ function endHand(S){
     const left = potOf(S) - wins.reduce((a, b) => a+b, 0);   // 이론상 0 (폴드한 사람이 최고액보다 많이 낸 경우 대비)
     const top = ids.reduce((a, b) => sc[b] > sc[a] ? b : a);
     wins[top] += left;
-    name = CAT[catOf(sc[top])];
+    name = handLabel(sc[top]);
   }
   S.P.forEach((p, i) => { p.chips += wins[i]; p.bet = 0; p.total = 0; if(!p.chips) p.out = true; if(wins[i]) p.say = '+' + wins[i]; });
   S.result = {wins, name, winners: wins.map((w, i) => i).filter(i => wins[i])};
@@ -139,7 +154,7 @@ function endHand(S){
 // 모두에게 보내는 공개 상태: 홀카드는 쇼다운(reveal) 때 남은 사람 것만
 function pub(S){
   return {hand:S.hand, sb:S.sb, bb:S.bb, dealer:S.dealer, turn:S.turn, curBet:S.curBet, minRaise:S.minRaise, street:S.street,
-    board:S.board.slice(), done:S.done, over:S.over, winner:S.winner, result:S.result,
+    board:S.board.slice(), done:S.done, runout:S.runout, over:S.over, winner:S.winner, result:S.result,
     P: S.P.map(p => ({name:p.name, ai:p.ai, chips:p.chips, bet:p.bet, total:p.total, folded:p.folded, allin:p.allin, out:p.out, say:p.say,
       has:p.hole.length > 0, cards: S.reveal && inHand(p) ? p.hole.slice() : null}))};
 }
@@ -181,7 +196,7 @@ function aiDecide(S, i, lvl){
   return eq + [.15, .04, 0][lvl] >= odds ? {a:'call'} : {a:'fold'};
 }
 
-if(typeof window === 'undefined'){ module.exports = {eval7, CAT, catOf, newTable, startHand, act, legal, pub, aiDecide, mcEq, chen, potOf}; return; }
+if(typeof window === 'undefined'){ module.exports = {eval7, CAT, catOf, handLabel, newTable, startHand, act, runStep, legal, pub, aiDecide, mcEq, chen, potOf}; return; }
 
 /* ---------- 화면 ---------- */
 addGame({
@@ -195,11 +210,12 @@ addGame({
     <rect x="117" y="40" width="17" height="24" rx="2.5" fill="#1d3f7a" stroke="#fff" stroke-width="1.2"/></g>
     <g stroke="#fff" stroke-width="1" stroke-dasharray="2 2"><circle cx="70" cy="82" r="6" fill="#d9473b"/><circle cx="84" cy="80" r="6" fill="#2f74d0"/><circle cx="96" cy="84" r="6" fill="#111"/></g>
     <circle cx="44" cy="28" r="6" fill="#fff"/><text x="41" y="31" font-size="8" font-weight="700" font-family="sans-serif" fill="#111">D</text></svg>`,
-  html:`<style>#view-poker .btn:disabled{opacity:.35;cursor:default;filter:none} #pkAmt{flex:1;min-width:120px;accent-color:var(--accent)} #view-poker .pk-pre .btn{flex:none;padding:8px 10px;font-size:13px}</style>
+  html:`<style>#view-poker .btn:disabled{opacity:.35;cursor:default;filter:none} #pkAmt{flex:1;min-width:120px;accent-color:var(--accent)} #view-poker .pk-pre .btn{flex:none;padding:8px 10px;font-size:13px} #view-poker .pk-pre[hidden]{display:none}
+    #pkAll{background:#c8553d;color:#fff;border-color:#c8553d} .pk-rank summary{cursor:pointer;color:var(--accent)} .pk-rank ol{margin:8px 0 0;padding-left:20px;font-size:13px;line-height:1.7;color:var(--muted)} .pk-rank li.on{color:var(--accent);font-weight:700}</style>
     <div class="board-box"><canvas class="board court" id="pkCanvas" aria-label="포커 테이블"></canvas>
-      <div class="row" style="margin-top:12px"><button class="btn" id="pkFold">폴드</button><button class="btn" id="pkCall">체크</button><button class="btn primary" id="pkRaise">레이즈</button></div>
-      <div class="row pk-pre" style="margin-top:8px;align-items:center;flex-wrap:wrap"><input type="range" id="pkAmt" aria-label="레이즈 금액">
-        <button class="btn" data-k="min">최소</button><button class="btn" data-k="half">½팟</button><button class="btn" data-k="pot">팟</button><button class="btn" data-k="all">올인</button></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="pkFold">폴드</button><button class="btn primary" id="pkCall">체크</button><button class="btn" id="pkMore" aria-expanded="false">레이즈 ▾</button><button class="btn" id="pkAll">올인!</button></div>
+      <div class="row pk-pre" hidden style="margin-top:8px;align-items:center;flex-wrap:wrap"><input type="range" id="pkAmt" aria-label="레이즈 금액">
+        <button class="btn" data-k="min">최소</button><button class="btn" data-k="half">½팟</button><button class="btn" data-k="pot">팟</button><button class="btn" data-k="all">올인</button><button class="btn primary" id="pkRaise">레이즈</button></div></div>
     <aside class="side">
       <div class="status" id="pkStatus"><div class="who"></div><div class="sub"></div></div>
       <div class="group"><span class="label">인원 (혼자 할 때, 나 + AI)</span>
@@ -209,15 +225,20 @@ addGame({
       <div class="group"><span class="label">온라인 빈 자리</span>
         <div class="seg" id="pkFill"><button data-v="1" aria-pressed="true">AI로 채우기</button><button data-v="0">사람만</button></div></div>
       <div class="row"><button class="btn primary" id="pkNew">새 게임</button></div>
+      <details class="pk-rank"><summary>족보 보기 (센 순서)</summary><ol id="pkRanks">${[
+        ['로열 스트레이트 플러시','같은 무늬 10·J·Q·K·A'], ['스트레이트 플러시','같은 무늬로 5장 연속'], ['포카드','같은 숫자 4장'], ['풀하우스','같은 숫자 3장 + 2장'],
+        ['플러시','같은 무늬 5장'], ['스트레이트','숫자 5장 연속 (무늬 상관없음)'], ['트리플','같은 숫자 3장'], ['투페어','같은 숫자 2장이 두 쌍'], ['원페어','같은 숫자 2장'], ['하이카드','아무것도 없음 → 높은 카드로 비교']
+      ].map(([a, b], k) => `<li data-c="${9-k}"><b>${a}</b> — ${b}</li>`).join('')}</ol></details>
       <div class="tally" id="pkTally"></div>
-      <div class="note">텍사스 홀덤, 칩 1000씩 시작 · 블라인드 10/20에서 ${LV_HANDS}판마다 오름. 아래 버튼으로 폴드·체크/콜·레이즈, 슬라이더나 최소·½팟·팟·올인으로 금액을 정해요. 칩이 0이 되면 탈락, 마지막 한 명이 우승(승). 온라인은 방장이 딜러이고 빈 자리는 AI가 앉아요.</div>
+      <div class="note">내 카드 2장 + 가운데 5장으로 가장 센 족보를 만들면 판돈을 가져가요. 내 차례엔 폴드(포기)·체크/콜(따라가기)·올인! 중 하나 — 금액을 정하고 싶으면 레이즈 ▾. 지금 내 족보는 내 카드 옆에 떠요. 칩 1000씩 시작, 블라인드는 ${LV_HANDS}판마다 오름, 마지막 한 명이 우승. 온라인은 방장이 딜러, 빈 자리는 AI, ${AFK}초 안에 안 고르면 자동 체크/폴드.</div>
     </aside>`,
   show: () => { if(!online || online.host){ if(S) tick(); else pkNew(); } else render(); },
-  reset: () => { clearTimeout(timer); S = null; V = null; myHole = []; holeHand = 0; if(!online || online.host) pkNew(); else render(); }
+  reset: () => { clearTimeout(timer); S = null; V = null; deadline = 0; myHole = []; holeHand = 0; if(!online || online.host) pkNew(); else render(); }
 });
 
 const cv = $('#pkCanvas'), cx = cv.getContext('2d');
-let S = null, V = null, myHole = [], holeHand = 0, timer = 0, counted = false, amtKey = '';
+let S = null, V = null, myHole = [], holeHand = 0, timer = 0, counted = false, amtKey = '', deadline = 0, fxT = 0, fxKey = '';
+const setV = v => { V = v; deadline = v.left ? Date.now() + v.left * 1000 : 0; };
 const pkT = {w:0, l:0, d:0};
 const level = seg($('#pkLevel'), () => {});
 const count = seg($('#pkCount'), () => { if(!online) pkNew(); });
@@ -242,17 +263,20 @@ function tick(){
   clearTimeout(timer);
   if(!S) return;
   if(!online && S.P[0].out && !S.over){ S.over = true; S.winner = -1; }   // 혼자 할 때 내가 탈락하면 끝
-  V = pub(S); myHole = S.P[0].hole; holeHand = S.hand;
+  const afk = online && !S.over && !S.done && !S.runout && !S.P[S.turn].ai;
+  setV({...pub(S), left: afk ? AFK : 0}); myHole = S.P[0].hole; holeHand = S.hand;
   if(online){
     send({t:'pks', s:V});
     for(let i=1;i<online.seats && i<S.P.length;i++) sendTo(i, {t:'pkh', h:S.P[i].hole, hand:S.hand});   // 자기 홀카드는 본인에게만
   }
   render();
   if(S.over || (!online && $('#view-poker').hidden)) return;
-  if(S.done) timer = setTimeout(() => { startHand(S); tick(); }, 3200);
+  if(S.done) timer = setTimeout(() => { startHand(S); tick(); }, S.result?.name ? 4200 : 3200);
+  else if(S.runout) timer = setTimeout(() => { runStep(S); tick(); }, 800);   // 올인 승부: 한 장씩 천천히
   else if(S.P[S.turn].ai) timer = setTimeout(() => { act(S, S.turn, aiDecide(S, S.turn, +level())); tick(); }, 750);
+  else if(afk) timer = setTimeout(() => { act(S, S.turn, {a: S.P[S.turn].bet >= S.curBet ? 'check' : 'fold'}); tick(); }, AFK * 1000);   // 잠수면 자동 체크/폴드
 }
-mhandlers.pks = m => { if(online?.host) return; V = m.s; render(); };
+mhandlers.pks = m => { if(online?.host) return; setV(m.s); render(); };
 mhandlers.pkh = m => { if(online?.host) return; myHole = m.h; holeHand = m.hand; render(); };
 mhandlers.pka = m => {   // 손님 행동: 자기 차례·사람 자리인지 방장이 검증
   if(!online?.host || !S || m.from !== S.turn || S.P[m.from].ai) return;
@@ -269,6 +293,9 @@ function doAct(a, to){
 $('#pkFold').onclick = () => doAct('fold');
 $('#pkCall').onclick = () => { const L = legal(V, mySeat()); doAct(L.toCall ? 'call' : 'check'); };
 $('#pkRaise').onclick = () => doAct('raise', +$('#pkAmt').value);
+$('#pkAll').onclick = () => { const L = legal(V, mySeat()); L.canRaise ? doAct('raise', L.maxTo) : doAct('call'); };
+$('#pkMore').onclick = () => { const r = $('.pk-pre'); r.hidden = !r.hidden; $('#pkMore').setAttribute('aria-expanded', !r.hidden); $('#pkMore').textContent = r.hidden ? '레이즈 ▾' : '레이즈 ▴'; };
+setInterval(() => { if(deadline && !$('#view-poker').hidden) render(); }, 250);
 $('#pkAmt').oninput = () => render();
 $('.pk-pre').addEventListener('click', e => {
   const k = e.target.closest('[data-k]')?.dataset.k; if(!k || !V) return;
@@ -279,7 +306,7 @@ $('.pk-pre').addEventListener('click', e => {
 $('#pkNew').onclick = pkNew;
 
 function render(){
-  const st = $('#pkStatus'), me = mySeat(), btns = ['#pkFold','#pkCall','#pkRaise','#pkAmt'].map($).concat([...document.querySelectorAll('.pk-pre .btn')]);
+  const st = $('#pkStatus'), me = mySeat(), btns = ['#pkFold','#pkCall','#pkRaise','#pkAmt','#pkAll','#pkMore'].map($).concat([...document.querySelectorAll('.pk-pre .btn')]);
   tally($('#pkTally'), pkT);
   if(!V){ btns.forEach(b => b.disabled = true); setStatus(st, '기다리는 중…', '방장이 게임을 시작하면 자리가 생겨요.', 'think'); draw(); return; }
   if(V.over && !counted){ counted = true; V.winner === me ? pkT.w++ : pkT.l++; tally($('#pkTally'), pkT); }
@@ -293,9 +320,11 @@ function render(){
     const v = clampN(+amt.value, L.minTo, L.maxTo);
     $('#pkCall').textContent = L.toCall ? (L.toCall >= V.P[me].chips ? `콜 올인 ${won(L.toCall)}` : `콜 ${won(L.toCall)}`) : '체크';
     $('#pkRaise').textContent = v >= L.maxTo ? `올인 ${won(L.maxTo)}` : `${V.curBet ? '레이즈' : '벳'} ${won(v)}`;
-    if(!L.canRaise){ $('#pkRaise').disabled = $('#pkAmt').disabled = true; document.querySelectorAll('.pk-pre .btn').forEach(b => b.disabled = true); }
+    if(!L.canRaise){ $('#pkRaise').disabled = $('#pkAmt').disabled = $('#pkMore').disabled = true; document.querySelectorAll('.pk-pre .btn').forEach(b => b.disabled = true); }
   }
-  const info = `${V.hand}판째 · 블라인드 ${V.sb}/${V.bb}`;
+  const info = `${V.hand}판째 · 블라인드 ${V.sb}/${V.bb}`, mh = myHand(), sec = deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 0;
+  document.querySelectorAll('#pkRanks li').forEach(li => li.classList.toggle('on', !!mh && +li.dataset.c === mh.c));
+  if(V.done && V.result && fxKey !== V.hand + ':' + V.result.winners){ fxKey = V.hand + ':' + V.result.winners; fxT = performance.now(); requestAnimationFrame(anim); }
   if(V.over){
     if(V.winner === me) setStatus(st, '우승했습니다!', `${info}에서 모든 칩을 모았어요.`, 'r', true);
     else if(V.winner < 0) setStatus(st, '탈락했어요', '칩을 모두 잃었어요. 새 게임으로 다시 도전!');
@@ -304,10 +333,21 @@ function render(){
     const r = V.result, ws = r.winners.map(nm).join('·');
     setStatus(st, r.winners.length > 1 ? `${ws} 나눠 가짐` : `${ws} 승리`, (r.name ? r.name + ' · ' : '모두 폴드 · ') + '곧 다음 판', r.winners.includes(me) ? 'r' : '', r.winners.includes(me));
   } else if(V.P[me]?.out) setStatus(st, '탈락 · 구경 중', info);
-  else if(myTurn) setStatus(st, '내 차례', `${L.toCall ? '콜 ' + won(L.toCall) : '체크 가능'} · 팟 ${won(potOf(V))} · ${info}`, 'r');
-  else setStatus(st, `${nm(V.turn)} 차례`, info, 'think');
+  else if(V.runout) setStatus(st, '🔥 올인 승부!', '카드를 한 장씩 펼쳐요…', 'think');
+  else if(myTurn) setStatus(st, mh ? '내 차례 · ' + mh.txt : '내 차례', `${sec ? '⏱ ' + sec + '초 · ' : ''}${L.toCall ? '콜 ' + won(L.toCall) : '체크 가능'} · 팟 ${won(potOf(V))} · ${info}`, 'r');
+  else setStatus(st, `${nm(V.turn)} 차례`, (sec ? '⏱ ' + sec + '초 · ' : '') + info, 'think');
   draw();
 }
+
+// 지금 내 최고 족보 {c, txt}, 카드 없거나 폴드면 null
+function myHand(){
+  const me = mySeat(), p = V?.P[me], h = holeHand === V?.hand && myHole.length ? myHole : p?.cards;
+  if(!p || !h || p.folded || p.out) return null;
+  const sc = eval7(h.concat(V.board));
+  return {c: catOf(sc), txt: handLabel(sc)};
+}
+// 판 끝 연출(배너 커지기 + 칩 날아가기) 동안만 매 프레임 그림
+function anim(){ draw(); if(performance.now() - fxT < 1700 && !$('#view-poker').hidden) requestAnimationFrame(anim); }
 
 /* ---------- 그리기 ---------- */
 // 자리 위치(내 자리 기준 시계방향: 아래→왼쪽→위→오른쪽), 이름판 중심
@@ -358,19 +398,13 @@ function draw(){
   }
   const pot = V.P.reduce((s, p) => s + p.total - p.bet, 0);
   cx.textAlign = 'center';
-  if(pot && !V.done){ cx.fillStyle = '#fff'; cx.font = `600 ${fs*1.1}px ${f}`; cx.fillText(`팟 ${won(pot)}`, W/2, by - fs*1.2); }
-  if(V.done && V.result){
-    const r = V.result, txt = (r.winners.length > 1 ? r.winners.map(nm).join('·') + ' 나눠 가짐' : nm(r.winners[0]) + ' 승리') + (r.name ? ' · ' + r.name : '');
-    cx.font = `700 ${fs*1.25}px ${f}`; const tw = cx.measureText(txt).width + fs*2;
-    rrect(W/2 - tw/2, H*.6 - fs*1.1, tw, fs*2.2, fs*1.1); cx.fillStyle = 'rgba(10,12,14,.82)'; cx.fill(); cx.strokeStyle = acc; cx.lineWidth = 1.5; cx.stroke();
-    cx.fillStyle = acc; cx.fillText(txt, W/2, H*.6);
-  }
+  if(pot && !V.done){ cx.fillStyle = '#fff'; cx.font = `600 ${fs*1.1}px ${f}`; cx.fillText(`${V.runout ? '🔥 올인 승부! · ' : ''}팟 ${won(pot)}`, W/2, by - fs*1.2); }
   if(V.over){
     const txt = V.winner < 0 ? '탈락' : nm(V.winner) + ' 우승!';
     cx.font = `900 ${H*.09}px ${f}`; cx.lineWidth = H*.012; cx.strokeStyle = 'rgba(0,0,0,.6)'; cx.strokeText(txt, W/2, H*.27); cx.fillStyle = acc; cx.fillText(txt, W/2, H*.27);
   }
   // 자리
-  const n = V.P.length, me = mySeat(), pw = W*.15, ph = H*.09;
+  const n = V.P.length, me = mySeat(), pw = W*.15, ph = H*.09, seat = [];
   V.P.forEach((p, i) => {
     const rel = (i - me + n) % n, [fx, fy] = POS[n][rel];
     let px = W*fx, py = H*fy;
@@ -378,7 +412,15 @@ function draw(){
     // 카드: 나는 크게(이름판 왼쪽), 상대는 작게(이름판 위)
     if(p.has && !p.out){
       const ch = mine ? H*.22 : H*.13, cw = ch*.7, a = p.folded ? .35 : 1;
-      if(mine){ const x0 = W/2 - cw - cw*.06; for(let k=0;k<2;k++) drawCard(showC ? showC[k] : null, x0 + k*cw*1.12, H*.66, cw, ch, a); px = W/2 + cw*1.15 + pw/2; }
+      if(mine){
+        const x0 = W/2 - cw - cw*.06; for(let k=0;k<2;k++) drawCard(showC ? showC[k] : null, x0 + k*cw*1.12, H*.66, cw, ch, a); px = W/2 + cw*1.15 + pw/2;
+        const mh = myHand();   // 지금 내 족보를 카드 왼쪽에 크게
+        if(mh && !V.over){
+          cx.textAlign = 'right'; cx.fillStyle = '#98a1a9'; cx.font = `${fs*.9}px ${f}`; cx.fillText('지금 내 족보', x0 - fs*.8, H*.66 + ch*.3);
+          cx.font = `800 ${fs*1.45}px ${f}`; const sc = Math.min(1, (x0 - fs*1.4) / cx.measureText(mh.txt).width);
+          cx.font = `800 ${fs*1.45*sc}px ${f}`; cx.fillStyle = acc; cx.fillText(mh.txt, x0 - fs*.8, H*.66 + ch*.58); cx.textAlign = 'center';
+        }
+      }
       else if(!p.folded || p.cards) for(let k=0;k<2;k++) drawCard(p.cards ? p.cards[k] : null, px - cw*1.05 + k*cw*1.1, py - ph/2 - ch*.82, cw, ch, a);
     }
     // 이름판
@@ -390,7 +432,11 @@ function draw(){
     cx.textAlign = 'center'; cx.fillStyle = mine ? acc : '#ebe6dc'; cx.font = `600 ${fs}px ${f}`;
     cx.fillText(nm(i) + (turn && p.ai ? ' …' : ''), px, py - ph*.2);
     cx.fillStyle = '#98a1a9'; cx.font = `${fs*.9}px ${f}`; cx.fillText(p.out ? '탈락' : won(p.chips), px, py + ph*.24);
-    cx.globalAlpha = 1;
+    if(turn && deadline){   // 남은 시간 막대
+      const fr = clampN((deadline - Date.now()) / (AFK*1000), 0, 1);
+      rrect(px - pw/2 + 5, py + ph/2 - 6, (pw - 10)*fr, 3, 1.5); cx.fillStyle = fr < .25 ? '#ff5a4a' : acc; cx.fill();
+    }
+    cx.globalAlpha = 1; seat[i] = [px, py];
     // 딜러 버튼
     if(i === V.dealer && !V.over){
       const dx = mine ? px + pw/2 + fs*.3 : px - pw/2 - fs*.3, dy = py - ph/2 + fs*.3;
@@ -406,6 +452,23 @@ function draw(){
       chip(tx - (mine ? fs*1.5 : 0), ty, fs*.6, p.bet, fs);
     }
   });
+  // 판 끝: 칩이 이긴 사람에게 날아가고 배너가 튀어나옴 (쇼다운이면 더 크게)
+  if(V.done && V.result){
+    const r = V.result, k = Math.min(1, (performance.now() - fxT) / 1000), mineW = r.winners.includes(me);
+    r.winners.forEach(i => { const [tx, ty] = seat[i]; for(let j=0;j<9;j++){
+      const t = clampN(k*1.6 - j*.07, 0, 1), e = t*t*(3-2*t); if(t >= 1) continue;
+      cx.beginPath(); cx.arc(W/2 + (tx - W/2)*e + (j%3-1)*fs*.5, H*.46 + (ty - H*.46)*e - Math.sin(Math.PI*t)*H*.14, fs*.55, 0, 7);
+      cx.fillStyle = ['#d9473b','#2f74d0','#f5c518'][j%3]; cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke();
+    } });
+    const txt = (mineW ? '🎉 ' : '') + (r.winners.length > 1 ? r.winners.map(nm).join('·') + ' 나눠 가짐' : nm(r.winners[0]) + ' 승리') + (r.name ? ' · ' + r.name : '');
+    cx.font = `800 ${fs*1.25}px ${f}`; const tw = cx.measureText(txt).width + fs*2, q = Math.min(1, k*4);
+    const sc = Math.min(r.name ? 1.45 : 1, W*.92/tw) * q * (1 + .25*Math.sin(q*Math.PI));
+    cx.save(); cx.translate(W/2, H*.6); cx.scale(sc, sc);
+    if(r.name){ cx.shadowColor = acc; cx.shadowBlur = 24; }
+    rrect(-tw/2, -fs*1.1, tw, fs*2.2, fs*1.1); cx.fillStyle = 'rgba(10,12,14,.9)'; cx.fill(); cx.shadowColor = 'transparent'; cx.strokeStyle = acc; cx.lineWidth = 2; cx.stroke();
+    cx.fillStyle = mineW ? '#ffe28a' : acc; cx.textAlign = 'center'; cx.fillText(txt, 0, 1);
+    cx.restore();
+  }
 }
 addEventListener('resize', draw);
 pkNew();
