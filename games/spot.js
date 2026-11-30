@@ -4,7 +4,7 @@
 const PW = 1, PH = 0.75, GAP = 0.04, NDIFF = 7;   // 그림 한 장 크기(그림 단위), 두 그림 사이 간격, 틀린 곳 수
 // 시드 난수 (mulberry32)
 const dRng = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-// [이모지, 태그] f=좌우 비대칭(반전 가능), h=색 바꾸기 가능(흰색·회색 제외)
+// [이모지, 태그] f=좌우 비대칭(반전·기울이기 가능 — 대칭 모양은 기울여도 티가 안 남), h=색 바꾸기 가능(흰색·회색 제외)
 const POOL = [['🚗','fh'],['🚲','fh'],['🐟','fh'],['🐠','fh'],['🐌','fh'],['🦆','fh'],['🐓','fh'],['🦒','fh'],['🚂','fh'],['🚀','fh'],
   ['⛵','f'],['🎸','fh'],['🔑','fh'],['🍌','fh'],['🥕','fh'],['🐢','fh'],['🦔','fh'],['🐈','fh'],['🐕','fh'],['🦖','fh'],['🦜','fh'],
   ['🐝','fh'],['🐛','fh'],['🐬','fh'],['🦩','fh'],['🚜','fh'],['🚌','fh'],['🍒','fh'],['🐘','f'],['🐇','f'],['🦢','f'],
@@ -37,7 +37,7 @@ function dGen(seed){
   let kinds = shuffle(KINDS.slice());
   for(const i of shuffle([...left.keys()])){
     if(diffs.length === NDIFF) break;
-    const o = left[i], kind = kinds.find(k => (k!=='flip' || o.tag.includes('f')) && (k!=='hue' || o.tag.includes('h')));
+    const o = left[i], kind = kinds.find(k => (k!=='flip' && k!=='rot' || o.tag.includes('f')) && (k!=='hue' || o.tag.includes('h')));
     if(!kind) continue;
     const grow = kind==='big' ? 1.45 : 1, rad = Math.max(.055, o.s*.75*grow);
     if(diffs.some(d => hyp(d.x-o.x, d.y-o.y) < d.r + rad + .01)) continue;
@@ -74,15 +74,19 @@ addGame({id:'spot', title:'틀린그림 찾기', desc:'두 그림에서 다른 �
       <div class="seg" id="dLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
     <div class="row"><button class="btn primary" id="dNew">새 그림</button></div>
     <div class="tally" id="dTally"></div>
-    <div class="note">왼쪽·오른쪽 어느 그림을 눌러도 돼요. 먼저 찾은 사람 색 동그라미가 양쪽에 쳐지고, 7곳을 다 찾으면 더 많이 찾은 쪽이 승리. 틀린 곳을 누르면 땡! 1.5초 동안 못 눌러요. 사라짐·바뀜·뒤집힘·커짐·기울어짐·색 바뀜이 섞여 있어요.</div>
+    <div class="note">두 그림 중 어느 쪽을 눌러도 돼요. 먼저 찾은 사람 색 동그라미가 양쪽에 쳐지고, 7곳을 다 찾으면 더 많이 찾은 쪽이 승리. 틀린 곳을 누르면 땡! 1.5초 동안 못 눌러요. 사라짐·바뀜·뒤집힘·커짐·기울어짐·색 바뀜이 섞여 있어요.</div>
   </aside>`,
   show: () => { dDraw(); if(!loopOn){ loopOn = true; last = 0; requestAnimationFrame(dLoop); } },
   reset: () => dNew()});
 
 const cv = $('#dCanvas'), c = cv.getContext('2d'), level = seg($('#dLevel'), ()=>{});
 const EF = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif', LOCK = 1500, NEAR = 2500;
+// ctx.filter 없는 브라우저(옛 사파리)는 색 바뀜을 따로 그려 덧칠 — 틀린 곳 생성은 그대로라 온라인 양쪽이 같음
+const FILTER = 'filter' in CanvasRenderingContext2D.prototype, tc = document.createElement('canvas'), tx = tc.getContext('2d');
+// 좁은 화면(폭 640 미만)은 위아래로 쌓음. 두 번째 그림 위치(그림 단위)
+const vert = () => cv.parentElement.clientWidth < 640, O2 = v => v ? [0, PH+GAP] : [PW+GAP, 0];
 let P = null, seed = 0, found = [], pulse = [], wrong = [], lockUntil = 0, over = false;
-let aiLeft = 0, aiTarget = -1, aiFrom = null, loopOn = false, last = 0;
+let aiLeft = 0, aiTarget = -1, aiFrom = null, loopOn = false, last = 0, layV = null;
 const T = {w:0,l:0,d:0};
 const me = () => online ? online.me : 1, foe = () => 3 - me();
 
@@ -117,11 +121,13 @@ $('#dNew').onclick = () => online && !online.host ? send({t:'dnew'}) : dNew();
 cv.addEventListener('pointerdown', e => {
   const now = performance.now();
   if(!P || over || online?.seat > 1 || now < lockUntil) return;
-  const r = cv.getBoundingClientRect(), k = r.width/(2*PW+GAP), px = (e.clientX-r.left)/k, y = (e.clientY-r.top)/k;
-  const pic = px < PW ? 0 : px > PW+GAP ? 1 : -1, x = pic ? px-PW-GAP : px;
-  if(pic < 0 || x > PW || y > PH) return;
-  const i = P.diffs.findIndex(d => hyp(d.x-x, d.y-y) < d.r);
-  if(i >= 0 && found[i]) return;   // 이미 찾은 곳은 무시
+  const r = cv.getBoundingClientRect(), v = vert(), [dx, dy] = O2(v), k = r.width/(v ? PW : 2*PW+GAP), u = (e.clientX-r.left)/k, w = (e.clientY-r.top)/k;
+  const pic = u >= dx && w >= dy ? 1 : 0, x = u - pic*dx, y = w - pic*dy;
+  if(x < 0 || y < 0 || x > PW || y > PH) return;   // 그림 사이 틈
+  // 손가락은 14px 더 너그럽게. 판정 안에 든 곳 중 가장 가까운 안 찾은 곳
+  const pad = e.pointerType === 'touch' ? 14/k : 0, m = j => hyp(P.diffs[j].x-x, P.diffs[j].y-y) - P.diffs[j].r;
+  const near = [...found.keys()].filter(j => m(j) < pad).sort((a, b) => m(a) - m(b)), i = near.find(j => !found[j]) ?? -1;
+  if(i < 0 && near.length) return;   // 이미 찾은 곳은 무시
   if(i < 0){ wrong.push({pic, x, y, t0:now}); lockUntil = now + LOCK; dUpdate(); return; }
   if(online && !online.host) send({t:'dfind', seed, i});
   else { dClaim(i, me()); if(online) send({t:'dgot', seed, i, c:me()}); }
@@ -151,10 +157,10 @@ function dUpdate(){
   else setStatus(st, '틀린 곳을 찾으세요', `남은 곳 ${NDIFF-n1-n2}개 · 어느 그림을 눌러도 돼요`, tCls(me()));
 }
 
-// 그림 한 장 (ox: 왼쪽 끝 px, k: 그림 단위 → px)
-function dPic(items, ox, k){
+// 그림 한 장 (ox·oy: 왼쪽 위 px, k: 그림 단위 → px)
+function dPic(items, ox, oy, k){
   const B = P.bg;
-  c.save(); c.translate(ox, 0); c.beginPath(); c.rect(0, 0, PW*k, PH*k); c.clip(); c.scale(k, k);
+  c.save(); c.translate(ox, oy); c.beginPath(); c.rect(0, 0, PW*k, PH*k); c.clip(); c.scale(k, k);
   const g = c.createLinearGradient(0, 0, 0, PH); g.addColorStop(0, B.sky[0]); g.addColorStop(1, B.sky[1]);
   c.fillStyle = g; c.fillRect(0, 0, PW, PH);
   c.fillStyle = '#fff'; for(const [x, y] of B.stars) c.fillRect(x, y, .004, .004);
@@ -171,8 +177,15 @@ function dPic(items, ox, k){
   for(const o of items){
     if(o.gone) continue;
     c.save(); c.translate(o.x*k, o.y*k); c.rotate(o.rot); if(o.flip) c.scale(-1, 1);
+    const font = `${Math.round(o.s*k)}px ${EF}`;
+    if(o.hue && !FILTER){   // 따로 그린 뒤 그 모양에만 색을 덧칠
+      const z = Math.ceil(o.s*k*1.5), q = devicePixelRatio || 1;
+      tc.width = tc.height = Math.ceil(z*q); tx.scale(q, q); tx.font = font; tx.textAlign = 'center'; tx.textBaseline = 'middle'; tx.fillText(o.e, z/2, z/2);
+      tx.globalCompositeOperation = 'source-atop'; tx.fillStyle = `hsla(${o.hue},90%,50%,.6)`; tx.fillRect(0, 0, z, z);
+      c.drawImage(tc, -z/2, -z/2, z, z); c.restore(); continue;
+    }
     if(o.hue) c.filter = `hue-rotate(${o.hue}deg)`;
-    c.font = `${Math.round(o.s*k)}px ${EF}`; c.fillText(o.e, 0, 0); c.restore();
+    c.font = font; c.fillText(o.e, 0, 0); c.restore();
   }
   c.restore();
 }
@@ -182,23 +195,25 @@ function dTxt(s, x, y, size, fill){
 }
 function dDraw(){
   if(cv.offsetParent === null) return;
-  const [W, H] = fitRect(cv, c), k = W/(2*PW+GAP), ox2 = (PW+GAP)*k, now = performance.now();
+  const v = vert();
+  if(v !== layV){ layV = v; cv.style.aspectRatio = v ? `${PW}/${2*PH+GAP}` : `${2*PW+GAP}/${PH}`; }   // 판 모양을 배치에 맞춤
+  const [W, H] = fitRect(cv, c), k = W/(v ? PW : 2*PW+GAP), [ox2, oy2] = O2(v).map(n => n*k), now = performance.now();
   c.clearRect(0, 0, W, H);
   if(!P) return;
-  dPic(P.left, 0, k); dPic(P.right, ox2, k);
+  dPic(P.left, 0, 0, k); dPic(P.right, ox2, oy2, k);
   // 찾은 곳: 찾은 사람 색 동그라미 (막 찾은 건 크게 나타났다 줄어듦)
   P.diffs.forEach((d, i) => {
     if(!found[i]) return;
     const u = Math.min(1, (now-pulse[i])/300), rr = d.r*k*(1 + (1-u)*.8);
-    for(const ox of [0, ox2]){
-      c.beginPath(); c.arc(ox+d.x*k, d.y*k, rr, 0, 7);
+    for(const [ox, oy] of [[0, 0], [ox2, oy2]]){
+      c.beginPath(); c.arc(ox+d.x*k, oy+d.y*k, rr, 0, 7);
       c.lineWidth = 6; c.strokeStyle = 'rgba(0,0,0,.45)'; c.stroke(); c.lineWidth = 3.5; c.strokeStyle = TEAM[found[i]]; c.stroke();
     }
   });
   // 틀린 클릭: 빨간 X + 땡!
   wrong = wrong.filter(w => now-w.t0 < LOCK);
   for(const w of wrong){
-    const x = w.pic*ox2 + w.x*k, y = w.y*k, s = .025*k;
+    const x = w.pic*ox2 + w.x*k, y = w.pic*oy2 + w.y*k, s = .025*k;
     c.globalAlpha = 1 - (now-w.t0)/LOCK;
     c.beginPath(); c.moveTo(x-s, y-s); c.lineTo(x+s, y+s); c.moveTo(x+s, y-s); c.lineTo(x-s, y+s);
     c.lineCap = 'round'; c.lineWidth = 7; c.strokeStyle = 'rgba(0,0,0,.5)'; c.stroke(); c.lineWidth = 4; c.strokeStyle = '#ff3b30'; c.stroke();
@@ -211,7 +226,7 @@ function dDraw(){
     aiFrom = aiFrom || {x:Math.random()*PW, y:Math.random()*PH};
     const x = aiFrom.x + (d.x-aiFrom.x)*e + Math.sin(now/180)*.04*(1-u), y = aiFrom.y + (d.y-aiFrom.y)*e + Math.cos(now/230)*.03*(1-u);
     c.save(); c.globalAlpha = .35 + .5*u; c.font = `${Math.round(.07*k)}px ${EF}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.shadowColor = TEAM[foe()]; c.shadowBlur = 12; c.fillText('🔍', ox2 + x*k, y*k); c.restore();
+    c.shadowColor = TEAM[foe()]; c.shadowBlur = 12; c.fillText('🔍', ox2 + x*k, oy2 + y*k); c.restore();
   }
   if(over) dTxt(found.filter(v => v===me()).length*2 > NDIFF ? '승리!' : `${online ? '상대' : 'AI'} 승리`, W/2, H/2, Math.round(H*.14), '#fff');
 }

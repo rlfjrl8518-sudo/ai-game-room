@@ -2,7 +2,7 @@
 // ponytail: 온라인은 발사 정보(vx,vy)만 주고받고 양쪽이 같은 고정 스텝 물리로 계산(사칙연산+sqrt만 써서 결정적). 어긋나는 일이 생기면 턴 끝에 상태 동기화 추가
 (() => {
 // [core] 규칙·물리 (DOM 없음 — node 자체 점검은 이 블록만 떼어 씀)
-const WW = 1200, WH = 500, VK = 0.12, WIND_K = 0.0025, TR = 12, FUEL = 90, SUB = 4, OUT = 'out';
+const WW = 1200, WH = 500, VK = 0.12, WIND_K = 0.0025, TR = 12, FUEL = 90, SUB = 4, OUT = 'out', HP = 70;
 const WEAPONS = [
   {name:'기본탄', r:30, dmg:35},
   {name:'대형탄', r:62, dmg:55},
@@ -11,13 +11,13 @@ const WEAPONS = [
 const dist = (x, y) => Math.sqrt(x*x + y*y);
 // 시드 난수 (mulberry32) — 지형·바람은 이것만 씀
 function rng(seed){ let a = seed>>>0; return () => { a = (a + 0x6D2B79F5)>>>0; let t = a; t = Math.imul(t ^ t>>>15, t | 1); t ^= t + Math.imul(t ^ t>>>7, t | 61); return ((t ^ t>>>14)>>>0) / 4294967296; }; }
-// 맵: 판 시드로 정해짐(온라인도 자동으로 같음). 지형 모양·중력·바람 세기·색이 다름
+// 맵·선공: 판 시드로 정해짐(온라인도 자동으로 같음). 먼저 쏘는 쪽이 유리해서 선공은 판마다 바뀜. 지형 모양·중력·바람 세기·색이 다름
 const MAPS = [
   {name:'노을 언덕', shape:'hills', grav:.12, wind:10, sky:['#22345a','#c9876a','#e8b07a'], ground:['#8a6a3c','#4b3520'], top:'#6f9a3a'},
   {name:'붉은 협곡', shape:'canyon', grav:.12, wind:8, sky:['#2b4a7a','#e9a35a','#f3c27a'], ground:['#b5552d','#6b2c17'], top:'#e08a4a'},
   {name:'눈 덮인 산', shape:'peak', grav:.12, wind:14, sky:['#3b5b8c','#a9c4e0','#e6eef6'], ground:['#8d97a6','#4c5563'], top:'#ffffff'},
   {name:'두 섬', shape:'islands', grav:.12, wind:10, sky:['#1e5a8a','#7cc3e8','#bfe6f5'], ground:['#d9c07a','#8a6a3c'], top:'#55a84a', water:true},
-  {name:'달 (중력 반)', shape:'moon', grav:.06, wind:0, sky:['#05060c','#101428','#1b2040'], ground:['#9aa0aa','#4e535c'], top:'#c9ced6', stars:true},
+  {name:'달 (중력 반)', shape:'moon', grav:.06, wind:4, sky:['#05060c','#101428','#1b2040'], ground:['#9aa0aa','#4e535c'], top:'#c9ced6', stars:true},
 ];
 const mapOf = seed => MAPS[(seed>>>0) % MAPS.length];
 // 지형: 세 단계 굵기의 무작위 점을 부드럽게 이은 언덕 + 맵 모양. h[x] = 땅 표면 y (아래로 갈수록 큼, WH면 땅 없음)
@@ -40,8 +40,8 @@ const surf = (G, x) => G.h[Math.max(0, Math.min(WW, Math.round(x)))];
 function artInit(seed){
   const map = mapOf(seed), r = rng(seed), h = terrain(r, map.shape);
   const x1 = Math.round(WW*(.07 + r()*.12)), x2 = Math.round(WW*(.93 - r()*.12));
-  const tank = (x, ang, face) => ({x, y:h[x], hp:100, ang, face, pow:0, last:0, fuel:FUEL, ammo:[Infinity, 1, 2], dead:false});
-  const G = {seed, map, h, tanks:[null, tank(x1, 45, 1), tank(x2, 135, -1)], turn:1, n:0, wind:0, shells:[], trails:[], phase:'aim', wait:0, over:false, winner:0, ev:[]};
+  const tank = (x, ang, face) => ({x, y:h[x], hp:HP, ang, face, pow:0, last:0, fuel:FUEL, ammo:[Infinity, 1, 2], dead:false});
+  const G = {seed, map, h, tanks:[null, tank(x1, 45, 1), tank(x2, 135, -1)], turn:1 + (seed>>>3 & 1), n:0, wind:0, shells:[], trails:[], phase:'aim', wait:0, over:false, winner:0, ev:[]};
   artWind(G);
   return G;
 }
@@ -123,22 +123,31 @@ function artStep(G){
   const t = G.tanks[G.turn]; t.fuel = FUEL; t.pow = 0;
   artWind(G);
 }
-// AI: 각도·힘을 촘촘히 시뮬레이션해서 상대에 가장 가까이 떨어지는 샷 → 난이도만큼 흔듦
-function artAim(G, side, lvl, rand){
-  const me = G.tanks[side], foe = G.tanks[3-side]; let best = {a:side===1 ? 45 : 135, p:60, d:1e9};
-  for(let a=6; a<=174; a+=2) for(let p=16; p<=100; p+=2){
-    const [vx, vy] = vel(a, p), v = dist(vx, vy), s = {x:me.x + vx/v*18, y:me.y - 8 + vy/v*18, vx, vy};
+// AI: 4°·힘4 간격으로 훑고 가장 좋은 곳 주변을 1 단위로 다듬음. 각도 한 줄마다 yield → 화면에선 여러 프레임에 나눠 계산
+// mem(쪽마다 하나): 같은 목표를 못 맞힐수록 오차가 0.6배씩 줄어듦(점점 다가옴). 맞히거나 상대가 크게 움직이면 처음 오차로
+function* artAimGen(G, side, lvl, rand, mem = {}){
+  const me = G.tanks[side], foe = G.tanks[3-side]; let best = {e:45, a:side===1 ? 45 : 135, p:60, d:1e9};
+  // e: 상대 쪽 기준 각도. 빨강·파랑이 같은 순서로 훑어야 동점일 때 같은 샷을 골라 공평함
+  const test = (e, p) => {
+    const a = side===1 ? e : 180-e, [vx, vy] = vel(a, p), v = dist(vx, vy), s = {x:me.x + vx/v*18, y:me.y - 8 + vy/v*18, vx, vy};
     let r = null; for(let n=0; n<1500 && !r; n++) r = shellTick(G, s);
-    if(!r || r === OUT) continue;
+    if(!r || r === OUT) return;
     const d = (r.direct === 3-side ? 0 : dist(r.x-foe.x, r.y-foe.y+6)) + Math.max(0, 80 - dist(r.x-me.x, r.y-me.y))*4;
-    if(d < best.d) best = {a, p, d};
-  }
-  const [ea, ep] = [[8, 11], [3.5, 5], [1.5, 2]][lvl];
+    if(d < best.d) best = {e, a, p, d};
+  };
+  for(let e=6; e<=174; e+=4){ for(let p=16; p<=100; p+=4) test(e, p); yield; }
+  const {e:ce, p:cp} = best;
+  for(let e=Math.max(0, ce-3); e<=Math.min(180, ce+3); e++){ for(let p=Math.max(10, cp-3); p<=Math.min(100, cp+3); p++) test(e, p); yield; }
+  mem.k = mem.x === undefined || Math.abs(foe.x - mem.x) > 40 || foe.hp < mem.hp ? 1 : mem.k*.6;
+  mem.x = foe.x; mem.hp = foe.hp;
+  const [ea, ep] = [[12, 15], [6, 8], [4.5, 5.5]][lvl].map(e => e*mem.k);
   let w = 0;
   if(me.ammo[1] > 0 && best.d < 50 && rand() < [.3, .6, .9][lvl]) w = 1;
   else if(me.ammo[2] > 0 && best.d < 80 && rand() < .35) w = 2;
   return {a:Math.round(Math.max(0, Math.min(180, best.a + (rand()*2-1)*ea))), p:Math.max(10, Math.min(100, best.p + (rand()*2-1)*ep)), w};
 }
+// 한 번에 끝까지 (node 점검용)
+function artAim(...args){ const g = artAimGen(...args); let r; while(!(r = g.next()).done); return r.value; }
 // [/core]
 
 if(typeof document === 'undefined') return;
@@ -162,10 +171,10 @@ addGame({
       <div class="group"><span class="label">AI 난이도</span>
         <div class="seg" id="artLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
       <div class="group"><span class="label">내 색</span>
-        <div class="seg" id="artSide" data-side><button data-v="1" aria-pressed="true">빨강 (선공)</button><button data-v="2">파랑 (후공)</button></div></div>
+        <div class="seg" id="artSide" data-side><button data-v="1" aria-pressed="true">빨강</button><button data-v="2">파랑</button></div></div>
       <div class="row"><button class="btn primary" id="artNew">새 게임</button></div>
       <div class="tally" id="artTally"></div>
-      <div class="note">←→ 이동 (턴마다 연료 제한) · ↑↓ 또는 마우스로 포신 각도 · Space나 마우스 버튼을 누르고 있으면 힘이 차고, 떼면 발사 · 1·2·3 무기 선택. 바람은 턴마다 바뀌어요. 체력이 0이 되거나 뚫린 구멍으로 떨어지면 패배.</div>
+      <div class="note">←→ 이동 (턴마다 연료 제한) · ↑↓ 또는 마우스로 포신 각도 · Space나 마우스 버튼을 누르고 있으면 힘이 차고, 떼면 발사 · 1·2·3 무기 선택. 선공은 판마다 바뀌고 바람은 턴마다 바뀌어요. 체력이 0이 되거나 뚫린 구멍으로 떨어지면 패배.</div>
     </aside>`,
   show:() => { draw(); startLoop(); },
   reset,
@@ -177,11 +186,11 @@ const level = seg($('#artLevel'), ()=>{}), weap = seg($('#artWeap'), ()=>{});
 const side = seg($('#artSide'), v => { if(online) netSide(+v); else start(newSeed()); });
 const me = () => online ? (online.seat > 1 ? 0 : online.me) : +side();
 const newSeed = () => { let s; do s = Math.floor(Math.random()*2147483647); while(G && mapOf(s) === G.map); return s; };   // 매판 다른 맵
-let G = null, mapAt = 0, ai = null, charging = false, mouseDown = false, fx = [], nums = [], shake = 0, cloud = 0, sentM = '', frame = 0, uiSig = '', counted = false;
+let G = null, mapAt = 0, ai = null, aiMem = [],  charging = false, mouseDown = false, fx = [], nums = [], shake = 0, cloud = 0, sentM = '', frame = 0, uiSig = '', counted = false;
 let loopOn = false, last = 0, acc = 0;
 
 function start(seed){
-  G = artInit(seed); mapAt = performance.now(); ai = null; charging = false; fx = []; nums = []; counted = false; uiSig = '';
+  G = artInit(seed); mapAt = performance.now(); ai = null; aiMem = [null, {}, {}]; charging = false; fx = []; nums = []; counted = false; uiSig = '';
   setWeap(0); tally($('#artTally'), T); ui(); draw();
 }
 // 온라인: 방장이 시드를 정해 보냄 (손님은 받을 때까지 대기)
@@ -237,8 +246,9 @@ function tick(){
   } else charging = false;
   if(aiTurn()){
     const t = G.tanks[G.turn];
-    if(!ai) ai = {wait:40};
-    else if(ai.wait > 0){ if(--ai.wait === 0) Object.assign(ai, artAim(G, G.turn, +level(), Math.random)); }
+    if(!ai) ai = {wait:40, gen:artAimGen(G, G.turn, +level(), Math.random, aiMem[G.turn])};
+    else if(ai.gen){ ai.wait--; const r = ai.gen.next(); if(r.done){ ai.gen = null; Object.assign(ai, r.value); } }   // 생각하는 동안 프레임마다 조금씩 계산
+    else if(ai.wait > 0) ai.wait--;
     else if(Math.abs(t.ang - ai.a) > .5) t.ang += t.ang < ai.a ? .5 : -.5;
     else if(t.pow < ai.p){ t.ang = ai.a; t.pow = Math.min(ai.p, t.pow + 1.1); }
     else { const p = ai.p, w = ai.w; ai = null; shoot(w, t.ang, p); }
@@ -316,7 +326,7 @@ function tankDraw(c, t, i){
   if(t.dead) return;
   // 체력 막대
   c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(t.x-18, t.y-36, 36, 6);
-  c.fillStyle = t.hp > 50 ? '#5fcf6b' : t.hp > 25 ? '#f2c230' : '#e5533d'; c.fillRect(t.x-17, t.y-35, 34*t.hp/100, 4);
+  c.fillStyle = t.hp > HP*.5 ? '#5fcf6b' : t.hp > HP*.25 ? '#f2c230' : '#e5533d'; c.fillRect(t.x-17, t.y-35, 34*t.hp/HP, 4);
   // 차례 표시
   if(!G.over && G.turn === i && G.phase === 'aim'){
     const b = Math.sin(performance.now()/180)*3;
