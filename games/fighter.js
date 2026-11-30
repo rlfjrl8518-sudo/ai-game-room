@@ -39,15 +39,17 @@ const ftFx = (G, x, y, txt, col, n, big, e) => { G.fx.push({x, y, txt, col, n, b
 // 맞히기: a가 b를 m으로 (s = a 자리, dir = 밀리는 방향)
 function ftHit(G, a, b, m, s, dir){
   const B = FT_CH[b.ch], pj = m.kind ? 1 : 0;
+  if(b.inv > 0) return;   // 날아간 뒤 일어나는 동안은 무적 (무한 연타 방지)
   let dmg = m.dmg * (a.hp < a.mx*.25 ? 1.15 : 1);   // 막판 분노: 체력 적으면 조금 셈
   if(b.st==='guard'){
     dmg *= m.sp ? .35 : (B.gd || .15); b.t = m.sp ? 20 : 10; b.vx = dir*(m.kb||.05)*.7;
     G.stop = 3; ftFx(G, b.x, b.y + B.h*.7, '막음!', '#9fd8ff', 0, 0, {k:'blk', s, hv:m.sp ? 2 : 0, pj, mk:m.k});
   } else {
     G.combo[s]++; dmg *= Math.max(.5, 1 - (G.combo[s]-1)*.08);
-    const pop = G.combo[s] >= 4 && !m.multi;   // 4콤보면 띄워서 끊음
+    const pop = G.combo[s] >= 3 && !m.multi;   // 3콤보면 날려서 끊고 잠깐 무적
     b.st = 'hit'; b.t = m.stun || 16; b.mv = null; b.vx = dir*(m.kb||.05)*(B.wt||1)*(pop ? 2 : 1); b.vy = pop ? .17 : (m.lift||0);
     if(b.vy) b.y = Math.max(b.y, .01);
+    if(pop) b.inv = b.t + 60;
     if(m.slow) b.slow = m.slow;
     G.stop = m.hs || 4; G.shake = Math.max(G.shake, m.sh || 1.5);
     G.cb[s] = {n:G.combo[s], t:70};
@@ -67,6 +69,7 @@ function ftFighterStep(G, f, o, k, e, s){
   const C = FT_CH[f.ch], ground = f.y <= 0, sm = f.slow ? .55 : 1;
   if(f.slow) f.slow--;
   f.anim++;
+  if(f.inv > 0) f.inv--;
   if(f.st==='ko'){ if(!ground) f.rot += .25*Math.sign(f.vx||1); }
   else if(f.st==='hit'){ if(--f.t <= 0 && ground) f.st = 'idle'; }
   else if(f.st==='atk'){
