@@ -87,6 +87,11 @@ canvas.board.court{aspect-ratio:16/9;border-radius:10px;cursor:default}
 #chatLog div{background:var(--bg);border-radius:10px;padding:4px 10px;align-self:flex-start;max-width:90%;word-break:break-all}
 #chatLog div.mine{align-self:flex-end;background:#3a2f1c}
 #chatLog span{display:block;font-size:11px;color:var(--muted)}
+#chatBtn.blink{animation:blink 1s steps(2) infinite;border-color:var(--accent)}
+@keyframes blink{50%{background:var(--accent);color:#13171b}}
+#chatPop{position:fixed;left:16px;bottom:16px;z-index:9;max-width:min(300px,calc(100vw - 32px));background:var(--accent);color:#13171b;border-radius:14px 14px 14px 4px;padding:8px 12px;box-shadow:0 8px 24px rgba(0,0,0,.5);cursor:pointer;word-break:break-all;animation:popIn .25s}
+#chatPop span{display:block;font-size:11px;opacity:.7}
+@keyframes popIn{from{transform:translateY(12px);opacity:0}}
 #chatForm{display:flex;gap:6px}
 #chatIn{flex:1;min-width:0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit}
 #chat .x{all:unset;position:absolute;top:8px;right:10px;cursor:pointer;color:var(--muted)}
@@ -112,6 +117,7 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
   </header>
   <div id="help" hidden></div>
   <div id="gate" hidden></div>
+  <div id="chatPop" hidden></div>
   <div id="chat" hidden><button class="x" aria-label="닫기">✕</button><b>채팅</b><div id="chatLog"></div>
     <form id="chatForm"><input id="chatIn" maxlength="200" placeholder="할 말" autocomplete="off"><button class="btn primary">보내기</button></form></div>
 

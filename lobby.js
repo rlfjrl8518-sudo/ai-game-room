@@ -46,7 +46,21 @@ const BROKER = 'wss://broker.emqx.io:8084/mqtt';
 
     const log = [], seen = new Set();
     let unread = 0;
-    const badge = () => { $('#chatBtn').textContent = unread ? `💬 채팅 ${unread}` : '💬 채팅'; };
+    // 안 읽은 채팅: 버튼 깜빡 + 왼쪽 아래 말풍선 잠깐 + 다른 창 보고 있으면 탭 제목 깜빡
+    const TITLE = document.title;
+    let blink = null, popT = null;
+    const badge = () => {
+      $('#chatBtn').textContent = unread ? `💬 채팅 ${unread}` : '💬 채팅';
+      $('#chatBtn').classList.toggle('blink', !!unread);
+      if(unread && document.hidden && !blink) blink = setInterval(() => { document.title = document.title === TITLE ? `💬 새 채팅 ${unread}` : TITLE; }, 900);
+      if(!unread || !document.hidden){ clearInterval(blink); blink = null; document.title = TITLE; }
+    };
+    const pop = m => {
+      $('#chatPop').innerHTML = `<span>${esc(m.name)}</span>${esc(m.text)}`; $('#chatPop').hidden = false;
+      clearTimeout(popT); popT = setTimeout(() => { $('#chatPop').hidden = true; }, 5000);
+    };
+    $('#chatPop').onclick = () => { $('#chatPop').hidden = true; $('#chatBtn').click(); };
+    document.addEventListener('visibilitychange', () => { if(!document.hidden && !$('#chat').hidden) unread = 0; badge(); });
     const keep = m => { if(!m?.id || seen.has(m.id)) return false; seen.add(m.id); log.push(m); log.sort((a, b) => a.at - b.at); log.splice(0, Math.max(0, log.length - 50)); return true; };
     const drawChat = () => {
       $('#chatLog').innerHTML = log.map(x => `<div class="${x.from === ID ? 'mine' : ''}"><span>${esc(x.name)}</span>${esc(x.text)}</div>`).join('');
@@ -54,7 +68,9 @@ const BROKER = 'wss://broker.emqx.io:8084/mqtt';
     };
     const addChat = m => {
       if(!keep(m)) return; drawChat();
-      if($('#chat').hidden && m.from !== ID){ unread++; badge(); }
+      if(m.from === ID) return;
+      if($('#chat').hidden || document.hidden){ unread++; badge(); }
+      if($('#chat').hidden) pop(m);
     };
 
     c.on('message', (topic, buf) => {
