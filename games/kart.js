@@ -274,22 +274,17 @@ addGame({
     <aside class="side">
       <div class="score" id="ktScore"></div>
       <div class="status" id="ktStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">트랙</span>
-        <div class="seg" id="ktTr"><button data-v="0" aria-pressed="true">꽃길 서킷</button><button data-v="1">눈꽃 고개</button><button data-v="2">달빛 항구</button></div></div>
-      <div class="group"><span class="label">바퀴 수</span>
-        <div class="seg" id="ktLaps"><button data-v="0" aria-pressed="true">트랙 기본</button><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
-      <div class="group"><span class="label">카트 수 (혼자 할 때)</span>
-        <div class="seg" id="ktN"><button data-v="2">2</button><button data-v="4" aria-pressed="true">4</button><button data-v="8">8</button></div></div>
-      <div class="group"><span class="label">AI 난이도</span>
-        <div class="seg" id="ktLvl"><button data-v="0" aria-pressed="true">쉬움</button><button data-v="1">보통</button><button data-v="2">어려움</button></div></div>
       <div class="group"><span class="label">그래픽</span>
         <div class="seg" id="ktGfx"><button data-v="1" aria-pressed="true">고급</button><button data-v="0">빠름</button></div></div>
       <div class="row"><button class="btn primary" id="ktNew">다시 (새 경주)</button></div>
       <div class="tally" id="ktTally"></div>
-      <div class="note"><b>↑</b> 가속 · <b>↓</b> 브레이크/후진 · <b>← →</b> 핸들 · <b>Shift</b>(또는 <b>Space</b>) 꾹 + 방향키 = 드리프트, 떼면 미니 부스터(파랑→주황→보라) · <b>Z</b>/<b>Ctrl</b> 아이템 · <b>R</b> 트랙 복귀. 드리프트하면 부스터 게이지가 차요. 출발 신호 직전에 ↑를 누르면 출발 부스터! 1등이면 승리.</div>
     </aside>`,
   show:() => { ktUpdate(); ktLoadLib(); ktStart(); },
-  reset:() => { G = null; ktNew(); }
+  reset:() => { G = null; ktNew(); },
+  setup:{levels:true, maxPeople:8, opts:[
+    {id:'count', label:'카트 수 (나 + AI)', only:'ai', def:'4', choices:[['2','2대'],['4','4대'],['8','8대']]},
+    {id:'tr', label:'트랙', def:'0', choices:[['0','꽃길 서킷'],['1','눈꽃 고개'],['2','달빛 항구']]},
+    {id:'laps', label:'바퀴 수', def:'0', choices:[['0','기본'],['1','1'],['2','2'],['3','3']]}]}
 });
 
 const ktCv = $('#ktGl'), ktHud = $('#ktHud'), ktH = ktHud.getContext('2d');
@@ -297,19 +292,13 @@ let G = null, ktMeI = 0, ktCounted = false, ktSendT = 0, ktEvBuf = [], ktRemote 
 let ktLoopOn = false, ktLast = 0, ktAcc = 0, ktPrevT = 0;
 const ktTal = {w:0, l:0, d:0}, ktPerf = {n:0, ms:0};
 const fx = {note:[], shake:0, lap:0, speed:0, conf:0};
-const ktSegCb = () => { if(online && !online.host){ ktSync(G?.cfg, G?.K.length); return; } ktNew(); };
-const ktTr = seg($('#ktTr'), ktSegCb), ktLaps = seg($('#ktLaps'), ktSegCb), ktN = seg($('#ktN'), ktSegCb), ktLvl = seg($('#ktLvl'), ktSegCb);
+const ktTr = () => CFG.kart.tr, ktLaps = () => CFG.kart.laps, ktN = () => CFG.kart.count, ktLvl = () => CFG.kart.level;
 const ktGfx = seg($('#ktGfx'), () => ktGfxApply());
 const ktSeat = () => online ? online.seat : 0;
-const ktName = i => { const p = G.K[i]; return p.seat === ktSeat() ? '나' : p.seat < 0 ? KT_AIN[i % 8] : p.seat ? '손님 ' + p.seat : '방장'; };
+const ktName = i => { const p = G.K[i]; return p.seat === ktSeat() ? '나' : p.seat < 0 ? KT_AIN[i % 8] : netNames()[p.seat] || (p.seat ? '손님 ' + p.seat : '방장'); };
 const ktTime = t => { const s = Math.max(0, t)/60; return `${s/60|0}:${(s%60).toFixed(2).padStart(5, '0')}`; };
 const ktNote = (s, col = '#fff', t = 90) => { fx.note.unshift({s, col, t, t0:t}); fx.note.length = Math.min(fx.note.length, 3); };
 
-function ktSync(cfg, n){   // 손님: 방장 설정을 그대로 보여 줌
-  if(!cfg) return;
-  const set = (id, v) => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v));
-  set('#ktTr', cfg.tr); set('#ktLaps', cfg.laps); set('#ktLvl', cfg.lvl); if([2, 4, 8].includes(n)) set('#ktN', n);
-}
 // 새 경주 (방장·혼자). 사람은 seat 순서대로 카트 번호 = 색, 빈자리는 AI
 function ktNew(){
   if(online && !online.host){ G = null; ktUpdate(); return; }
@@ -320,7 +309,7 @@ function ktNew(){
   if(online) send({t:'ktc', cfg, roster});
 }
 function ktBegin(cfg, roster){
-  G = ktNewRace(cfg, roster); ktSync(cfg, roster.length);
+  G = ktNewRace(cfg, roster);
   ktMeI = Math.max(0, G.K.findIndex(p => p.seat === ktSeat()));
   ktCounted = false; ktEvBuf = []; ktRemote = []; fx.note = []; fx.lap = 1; fx.conf = 0;
   if(R3) ktFxClear();
@@ -434,7 +423,6 @@ $('#ktNew').onclick = () => { if(online && !online.host) send({t:'ktn'}); else k
 function ktUpdate(){
   const st = $('#ktStatus'), ro = online && !online.host;
   tally($('#ktTally'), ktTal);
-  for(const id of ['#ktTr', '#ktLaps', '#ktN', '#ktLvl']){ const el = $(id).closest('.group'); el.style.opacity = ro ? .55 : 1; el.style.pointerEvents = ro ? 'none' : ''; }
   if(!G){ $('#ktScore').innerHTML = '<span>순위</span>- / -'; return setStatus(st, '방장을 기다리는 중…', '방장이 트랙·바퀴 수를 정해요'); }
   const me = G.K[ktMeI], n = G.K.length;
   $('#ktScore').innerHTML = `<span>순위</span>${me.rank} / ${n}<span>등</span>`;

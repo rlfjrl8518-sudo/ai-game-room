@@ -117,13 +117,41 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
 .vpad button.on{background:rgba(212,162,76,.75)}
 .vpad .vj{width:72px;height:72px;font-size:18px}
 @media (any-pointer:coarse){.vpad{display:flex}}
+/* 시작 화면: AI랑 / 친구랑 → 설정 → 시작 (모든 게임 공용) */
+.start{width:100%;max-width:560px;margin:0 auto;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:18px}
+.start h2{font-family:var(--f-display);font-size:36px;font-weight:400;margin:0;color:var(--accent);line-height:1.1}
+.start .desc{margin:-12px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+.st-modes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.st-mode{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:16px 8px;border-radius:14px;border:2px solid var(--line);background:var(--bg);font-size:17px;font-weight:600;color:var(--muted);text-align:center}
+.st-mode i{font-style:normal;font-size:34px;line-height:1.1}
+.st-mode:hover{border-color:var(--muted)}
+.st-mode[aria-pressed="true"]{border-color:var(--accent);color:var(--fg);background:#2a2416}
+.start .label{font-size:13px;letter-spacing:.08em}
+.start .seg button{padding:12px 4px;font-size:15px;line-height:20px}
+.start .seg button:disabled{cursor:default}
+.st-fixed{font-size:17px;font-weight:600;padding:4px 2px}
+.st-list{display:flex;flex-direction:column;gap:6px}
+.st-p{display:flex;align-items:center;gap:10px;min-height:44px;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px 6px 4px 12px;min-width:0}
+.st-p > span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-p em{font-style:normal;margin-left:auto;color:var(--muted);font-size:13px;flex:none;padding-right:6px}
+.st-p .btn{flex:none;margin-left:auto;padding:8px 14px}
+.st-p.empty{border-style:dashed;color:var(--muted)}
+.st-wait{color:var(--muted);text-align:center;font-size:14px}
+.st-wait.dots::after{content:'';animation:pulse 1s infinite}
+.st-ask{display:flex;flex-direction:column;gap:12px;background:var(--bg);border:2px solid var(--accent);border-radius:14px;padding:16px;font-size:16px;text-align:center}
+.st-foot{display:flex;gap:10px}
+.st-foot .btn{padding:14px;font-size:17px;min-height:20px}
+.st-foot .btn.primary{flex:2}
+.btn:disabled{opacity:.4;cursor:default;filter:none}
+.st-mode:focus-visible,.st-p .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:480px){.start{padding:16px;gap:16px}.start h2{font-size:30px}.st-mode{font-size:15px;padding:14px 6px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 
 <div class="wrap">
   <header>
     <h1><small>AI랑 · 친구랑 몰래 한 판 ✌</small>미니몰래게임</h1>
-    <span style="display:flex;gap:8px"><button class="back" id="chatBtn" hidden>💬 채팅</button><button class="back" id="helpBtn" hidden>❓ 설명보기</button><button class="back" id="install" hidden>📌 바탕화면에 설치</button><button class="back" id="back" hidden>← 게임 목록</button></span>
+    <span style="display:flex;gap:8px"><button class="back" id="chatBtn" hidden>💬 채팅</button><button class="back" id="helpBtn" hidden>❓ 설명보기</button><button class="back" id="install" hidden>📌 바탕화면에 설치</button><button class="back" id="setupBtn" hidden>⚙ 설정</button><button class="back" id="back" hidden>← 게임 목록</button></span>
   </header>
   <div id="help" hidden></div>
   <div id="gate" hidden></div>
@@ -134,8 +162,11 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
   <div class="net">
     <div id="me"></div>
     <div id="people"></div>
-    <div class="msg" id="netMsg">접속 중인 친구 옆 <b>같이 하기</b>를 누르면 바로 한 판. 고른 게임은 모두 같이 바뀌어요.</div>
+    <div class="msg" id="netMsg">게임을 고르고 <b>친구랑 하기</b>에서 친구를 부르세요.</div>
   </div>
+
+  <!-- 시작 화면 (게임마다 공용, 게임 화면 자리에 뜸) -->
+  <section class="start" id="start" hidden></section>
 
 
   <!-- 게임 선택 -->
@@ -166,13 +197,8 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
     <div class="board-box" style="position:relative"><canvas class="board" id="gCanvas" aria-label="15×15 오목판"></canvas><div class="again" id="gAgain" hidden><b></b><button class="btn primary">한 판 더!</button></div></div>
     <aside class="side">
       <div class="status" id="gStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">AI 난이도</span>
-        <div class="seg" id="gLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
-      <div class="group"><span class="label">내 돌</span>
-        <div class="seg" id="gSide" data-side><button data-v="1" aria-pressed="true">흑 (선수)</button><button data-v="2">백 (후수)</button></div></div>
       <div class="row"><button class="btn primary" id="gNew">새 대국</button><button class="btn" id="gUndo">한 수 무르기</button></div>
       <div class="tally" id="gTally"></div>
-      <div class="note">15×15 판, 다섯 개 이상 연속이면 승리 (자유룰). 마지막 수는 금색 점으로 표시됩니다. 상대가 열린 3·4를 만들면 막을 곳이 <b>위험!</b>으로 깜빡여요. 터치는 한 번 눌러 미리 보고, 같은 곳을 한 번 더 누르면 놓여요.</div>
     </aside>
   </section>
 
@@ -181,13 +207,8 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
     <div class="board-box" style="position:relative"><canvas class="board" id="aCanvas" aria-label="알까기 판"></canvas><div class="again" id="aAgain" hidden><b></b><button class="btn primary">한 판 더!</button></div></div>
     <aside class="side">
       <div class="status" id="aStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">AI 난이도</span>
-        <div class="seg" id="aLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
-      <div class="group"><span class="label">내 돌</span>
-        <div class="seg" id="aSide" data-side><button data-v="1" aria-pressed="true">흑 (선수)</button><button data-v="2">백 (후수)</button></div></div>
       <div class="row"><button class="btn primary" id="aNew">새 대국</button></div>
       <div class="tally" id="aTally"></div>
-      <div class="note">내 돌을 누른 채 뒤로 당겼다 놓으면 반대쪽으로 튕겨 나가요. 상대 돌을 판 밖으로 모두 쳐내면 승리.</div>
     </aside>
   </section>
 
@@ -199,11 +220,8 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
     <aside class="side">
       <div class="score" id="vScore"></div>
       <div class="status" id="vStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">AI 난이도</span>
-        <div class="seg" id="vLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
       <div class="row"><button class="btn primary" id="vNew">새 경기</button></div>
       <div class="tally" id="vTally"></div>
-      <div class="note">공이 내 코트 바닥에 닿으면 상대 득점. 점프해서 공에 닿는 순간 스파이크 키를 누르고 있으면 강스파이크, ↑까지 누르면 낮고 길게 날아가요. 친구 대전은 각자 ←↑→ + Enter. 10:10부터는 2점 차가 나야 이겨요(듀스). 폰은 화면 버튼: ◀ ▶ 이동, 점프 → 공중에서 한 번 더 = 스파이크.</div>
     </aside>
   </section>
 </div>
@@ -283,20 +301,35 @@ function addGame(g){
   VIEWS[g.id] = g.show || (()=>{});
   if(g.keys) KEY_VIEWS.add(g.id);
   if(g.reset) NET_RESETS.push(g.reset);
+  regGame(g);
 }
 let curView = 'lobby';
+// 게임 화면은 늘 시작 화면부터. 이미 시작한 게임(playing)으로 돌아올 때만 바로 보여 줌
 function show(view){
   if(!VIEWS[view]) view = 'lobby';
   curView = view;
+  if(playing !== view) playing = null;
+  if(GAMES[view] && !playing) return stOpen(view);
+  run(view);
+}
+function run(view, fresh){   // fresh: 새 판 시작(start/reset) 뒤에 show
+  stView = null; $('#start').hidden = true; $('#back').hidden = view === 'lobby';
   for(const v in VIEWS) $('#view-'+v).hidden = v!==view;
-  $('#back').hidden = view==='lobby';
+  setupBtnSync();
+  if(fresh) fresh();
   VIEWS[view]();
 }
 const go = v => { location.hash = v; send({t:'tab', v}); };
 $('#view-lobby').addEventListener('click', e => { const b = e.target.closest('.card'); if(b) go(b.dataset.view); });
 $('#back').onclick = () => go('lobby');
 addEventListener('hashchange', () => show(location.hash.slice(1)));
+
 addEventListener('keydown', e => {
+  if(stView && e.target.tagName !== 'INPUT'){   // 시작 화면: Enter 시작 · Esc 뒤로
+    if(e.key === 'Escape'){ if(stAsk){ stAsk = false; stRender(); } else stBack(); }
+    else if(e.key === 'Enter' && !e.target.closest?.('button')){ e.preventDefault(); $('#start [data-a="go"]:not(:disabled)')?.click(); }
+    return;
+  }
   if(!KEY_VIEWS.has(curView) || e.target.tagName === 'INPUT') return;
   if(e.code.startsWith('Arrow') || ['Space','Enter','KeyA','KeyD','KeyW','KeyS','KeyF','KeyQ'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
@@ -324,9 +357,21 @@ const netMsg = t => { $('#netMsg').innerHTML = t; };
 const netResetAll = () => { gNew(); aNew(); vNew(); NET_RESETS.forEach(f => f()); };
 function netReady(){
   const two = online.seat <= 1 ? ` · 2인 게임에선 <b>${online.me===1?'흑·빨강 (선수)':'백·파랑 (후수)'}</b>` : ' · 2인 게임은 구경, 여러 명 게임은 참가';
-  netMsg(`<b>친구와 연결됨 · ${online.seats}명</b> · 나는 ${online.host ? '방장' : (online.seat+1) + '번'}${two} · 게임을 고르면 모두 같이 바뀌어요.${online.host && online.seats < MAX_PEOPLE ? '<br>더 부르려면 접속자 목록에서 같이 하기' : ''}`);
+  netMsg(`<b>친구와 연결됨 · ${online.seats}명</b> · 나는 ${online.host ? '방장' : (online.seat+1) + '번'}${two} · 게임을 고르면 모두 같이 바뀌어요.`);
   for(const el of document.querySelectorAll('.seg[data-side]')) el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v===online.me));
-  netResetAll();
+  netResetAll(); setupBtnSync();
+}
+// 연결이 끝나면: 모든 게임 AI로 되돌리고, 게임 화면이면 시작 화면(AI)으로
+function netGone(msg){
+  online = null; netMsg(msg); netResetAll();
+  if(GAMES[curView]){ CFG[curView].mode = 'ai'; playing = null; stOpen(curView); } else setupBtnSync();
+}
+// 내가 끊기: 방장은 손님 연결을 모두 닫고(방은 열어 둠), 손님은 연결·Peer 닫기
+function netLeave(){
+  if(!online) return;
+  const o = online; online = null;
+  if(o.host) o.conns.forEach(c => c?.close()); else { o.conn.left = true; o.conn.close(); guestPeer?.destroy(); guestPeer = null; }
+  netGone('연결을 끊었어요.');
 }
 // 온라인에서 '내 돌'을 누르면 내가 그 색, 상대(seat 0↔1)는 반대 색으로 바뀌고 모두 새로 시작
 function netSide(v){ if(online.me===v || online.seat > 1) return; online.me = v; online.host ? sendTo(1, {t:'side', you:3-v}) : send({t:'side', you:3-v}); netReady(); }
@@ -335,13 +380,14 @@ mhandlers.tab = m => { location.hash = m.v; if(online?.host) send({t:'tab', v:m.
 function hostSeats(){   // 자리 다시 매기고 모두에게 알림
   online.conns = [null, ...online.conns.filter(c => c && c.open)];
   online.seats = online.conns.length;
-  online.conns.forEach((c, i) => c && c.send({t:'start', seat:i, seats:online.seats, you: i===1 ? 3-online.me : 2, v:location.hash.slice(1)}));
+  online.conns.forEach((c, i) => c && c.send({t:'start', seat:i, seats:online.seats, you: i===1 ? 3-online.me : 2, v:location.hash.slice(1) || 'lobby'}));
   netReady();
+  if(GAMES[curView]){ playing = null; stOpen(curView); }   // 사람이 바뀌면 모두 대기실로 (방장이 다시 시작)
 }
 function hostAttach(conn){
   conn.on('open', () => {
     if(!online) online = {host:true, seat:0, seats:1, me:1, conns:[null]};
-    if(online.conns.length >= MAX_PEOPLE){ conn.close(); return; }
+    if(online.conns.length >= netCap()){ conn.close(); return; }   // 꽉 찼으면 거절
     online.conns.push(conn); hostSeats();
   });
   conn.on('data', m => {
@@ -357,19 +403,26 @@ function hostAttach(conn){
   conn.on('close', () => {
     if(!online) return;
     online.conns = online.conns.filter(c => c && c !== conn);
-    if(!online.conns.length){ online = null; netMsg('친구들이 모두 나갔어요. AI 대국으로 돌아갑니다.'); netResetAll(); return; }
+    if(!online.conns.length) return netGone('친구들이 모두 나갔어요.');
     hostSeats();
   });
 }
 function guestAttach(conn){
   conn.on('data', m => {
-    if(m.t==='start'){ const first = !online; online = {host:false, conn, seat:m.seat, seats:m.seats, me:m.you}; if(first && m.v) location.hash = m.v; netReady(); }
+    if(m.t==='start'){
+      const first = !online; online = {host:false, conn, seat:m.seat, seats:m.seats, me:m.you, names:online?.names};
+      if(first){ conn.send({t:'hi', name:window.lobby?.name, pid:window.lobby?.id}); if(m.v !== curView){ curView = m.v; location.hash = m.v; } }
+      netReady();
+    }
     else (mhandlers[m.t] || handlers[m.t])?.(m);
   });
-  conn.on('close', () => { online = null; netMsg('방장이 나갔어요. AI 대국으로 돌아갑니다.'); netResetAll(); });
+  conn.on('close', () => {
+    if(!online){ if(!conn.left) netMsg('방이 꽉 찼거나 닫혔어요.'); return; }
+    if(online.conn === conn) netGone('방장이 나갔어요.');
+  });
 }
 // 방 열기(방장): Peer 하나를 열어 두고 그 id를 cb로. 같이 하기 누를 때마다 같은 방으로 부름
-let hostPeer = null, hostId = null;
+let hostPeer = null, hostId = null, guestPeer = null;
 function hostOpen(cb){
   if(hostId) return cb(hostId);
   if(!hostPeer){
@@ -383,10 +436,142 @@ function hostOpen(cb){
 function guestJoin(room){
   if(online) return netMsg('이미 다른 사람과 연결돼 있어요.');
   netMsg('방에 연결 중…');
-  const peer = new Peer();
+  const peer = guestPeer = new Peer();
   peer.on('open', () => guestAttach(peer.connect(room, {reliable:true})));
   peer.on('error', e => netMsg(e.type==='peer-unavailable' ? '방이 없어요. 부른 사람이 창을 닫았나 봐요.' : '연결 오류: ' + e.type));
 }
+
+/* ---------- 시작 화면: 🤖 AI랑 / 👥 친구랑 → 설정 → 시작 ---------- */
+// addGame({…, setup}) · setup = {levels:true(난이도, AI만), maxPeople(친구 최대 인원, 기본 2), seat:i => '빨강 팀'(대기실 자리 이름),
+//   opts:[{id, label, choices:[[값,'글'],…], def, only:'ai'|'friends', if:cfg => 보일지, side:true(2인 게임 내 색: 친구면 방장 색, 상대는 반대)}], start(cfg)}
+//   opts id 'count'는 AI 인원으로 난이도 다음에 놓임(없으면 '1 : 1' 표시). id로 'mode'·'people'은 못 씀
+// 설정은 CFG[id] = {mode:'ai'|'friends', people(친구 인원), level, …opts id별 값(문자열)} — 게임은 CFG[id]를 읽음. 고른 값은 이 브라우저에 기억
+// 시작하면 start(cfg) (없으면 reset). 친구면 방장의 [시작]이 {t:'go'}로 모두에게 가고 다들 같은 cfg로 시작. setup 없는 게임은 AI/친구 고르기만
+const GAMES = {}, CFG = {}, LV = [['0','쉬움'],['1','보통'],['2','어려움']];
+let stView = null, stAsk = false, playing = null;   // 시작 화면이 떠 있는 게임 / '끊고 AI랑?' 확인 중 / 지금 하는 중인 게임
+const stCalled = new Set(), esc = s => String(s ?? '').replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+const stOpts = g => [...(g.setup?.levels ? [{id:'level', label:'난이도', choices:LV, def:'1', only:'ai'}] : []), ...(g.setup?.opts || [])];
+const stMax = v => GAMES[v]?.setup?.maxPeople || 2;
+const okV = (list, v) => list.some(x => x[0] === v);
+function regGame(g){
+  GAMES[g.id] = g;
+  const c = CFG[g.id] = {mode:'ai', people:stMax(g.id)};
+  for(const o of stOpts(g)) c[o.id] = o.def ?? o.choices[0][0];
+  try {
+    const m = JSON.parse(localStorage.getItem('mm.setup.' + g.id) || 'null'); if(!m) return;
+    if(m.mode === 'friends') c.mode = 'friends';
+    if(m.people >= 2 && m.people <= stMax(g.id)) c.people = m.people;
+    for(const o of stOpts(g)) if(okV(o.choices, m[o.id])) c[o.id] = m[o.id];
+  } catch {}
+}
+const stSave = () => { try { localStorage.setItem('mm.setup.' + stView, JSON.stringify(CFG[stView])); } catch {} };
+// 방장 이름 + 들어온 순서대로 손님 이름 (손님은 방장이 보내 준 목록)
+const netNames = () => !online ? [] : online.host ? [window.lobby?.name || '방장', ...online.conns.slice(1).map(c => c.nm || '친구')] : online.names || [];
+// 지금 방에 더 받을 수 있는 인원: 게임 화면이면 그 게임 친구 인원, 목록이면 최대
+const netCap = () => GAMES[curView] ? CFG[curView].people : MAX_PEOPLE;
+
+function stOpen(v){
+  if(stView !== v) stCalled.clear();
+  stView = v; stAsk = false; keys.clear();
+  if(online) CFG[v].mode = 'friends';
+  for(const x in VIEWS) $('#view-'+x).hidden = true;
+  $('#start').hidden = false; $('#setupBtn').hidden = $('#back').hidden = true;   // 시작 화면엔 자체 ← 목록
+  if(document.pointerLockElement) document.exitPointerLock();
+  stRender(); roomSend();
+}
+function stRender(){
+  const v = stView; if(!v) return;
+  const g = GAMES[v], c = CFG[v], s = g.setup || {}, fr = c.mode === 'friends', guest = online && !online.host, max = stMax(v);
+  const segH = (id, choices, val, ro, off = () => false) => `<div class="seg" role="group">${choices.map(([x, t]) => `<button data-o="${id}" data-v="${x}" aria-pressed="${x === String(val)}"${ro || off(x) ? ' disabled' : ''}>${t}</button>`).join('')}</div>`;
+  const grp = (label, body) => `<div class="group"><span class="label">${label}</span>${body}</div>`;
+  const opts = stOpts(g).filter(o => (!o.only || o.only === c.mode) && (!o.if || o.if(c)));
+  let body = '';
+  if(stAsk) body = `<div class="st-ask">친구 연결을 끊고 AI랑 할까요?<div class="row"><button class="btn primary" data-a="leave">끊고 AI랑</button><button class="btn" data-a="stay">취소</button></div></div>`;
+  else if(!fr){
+    // 난이도 → 인원(없으면 1 : 1) → 나머지
+    const cnt = opts.find(o => o.id === 'count'), one = o => grp(o.label, segH(o.id, o.choices, c[o.id]));
+    body = opts.filter(o => o.id === 'level').map(one).join('') + (cnt ? one(cnt) : grp('인원', '<div class="st-fixed">1 : 1</div>'))
+      + opts.filter(o => o.id !== 'level' && o.id !== 'count').map(one).join('');
+  } else {
+    const names = netNames(), seats = online ? online.seats : 1, me = online ? online.seat : 0;
+    body += grp('인원', max > 2 ? segH('people', Array.from({length:max - 1}, (_, k) => [String(k + 2), (k + 2) + '명']), c.people, guest, n => +n < seats) : '<div class="st-fixed">2명</div>');
+    for(const o of opts) body += grp(o.label, segH(o.id, o.choices, c[o.id], guest));
+    // 참가자: 👑 방장 + 자리 이름(색 · 팀 · 번호 · 구경)
+    const side = opts.find(o => o.side);
+    const tag = i => i >= c.people || (max === 2 && i > 1) ? '구경' : side && i < 2 ? side.choices.find(x => x[0] === (i ? String(3 - c[side.id]) : c[side.id]))?.[1] : s.seat ? s.seat(i) : (i + 1) + '번';
+    let list = '';
+    for(let i = 0; i < Math.max(seats, 1); i++) list += `<div class="st-p"><span>${i ? '🙂' : '👑'} ${esc(names[i] || (i ? '친구' : window.lobby?.name || '나'))}${i === me ? ' (나)' : ''}</span><em>${tag(i)}</em></div>`;
+    if(seats < c.people) list += `<div class="st-p empty"><span>빈 자리 ${c.people - seats}</span></div>`;
+    body += grp(`참가 ${seats} / ${c.people}`, `<div class="st-list">${list}</div>`);
+    // 부르기: 접속한 사람 (방장·아직 혼자일 때만)
+    if(!guest && seats < c.people){
+      const joined = new Set(online ? online.conns.map(x => x?.pid) : []);
+      const ps = (window.lobby?.people() || []).filter(p => !joined.has(p.id));
+      body += grp('친구 부르기', `<div class="st-list">${ps.length ? ps.map(p => `<div class="st-p"><span>🙂 ${esc(p.name)}</span>${stCalled.has(p.id) ? '<em>불렀어요 ✓</em>' : `<button class="btn primary" data-call="${esc(p.id)}">부르기</button>`}</div>`).join('') : '<div class="st-p empty"><span>지금 접속한 친구 없음</span></div>'}</div>`);
+    }
+    if(guest) body += `<div class="st-wait dots">방장이 시작하길 기다리는 중</div>`;
+  }
+  const back = playing === v ? '돌아가기' : '← 목록';
+  const foot = stAsk ? '' : guest ? `<button class="btn" data-a="leave">나가기</button>`
+    : `<button class="btn" data-a="back">${back}</button><button class="btn primary" data-a="go"${fr && !(online && online.seats >= 2) ? ' disabled' : ''}>${fr && !online ? '친구를 기다리는 중' : '시작'}</button>`;
+  $('#start').innerHTML = `<h2>${g.title}</h2><p class="desc">${g.desc}</p>
+    <div class="st-modes" role="group" aria-label="누구랑 할까요"><button class="st-mode" data-m="ai" aria-pressed="${!fr}"><i>🤖</i>AI랑 하기</button><button class="st-mode" data-m="friends" aria-pressed="${fr}"><i>👥</i>친구랑 하기</button></div>
+    ${body}<div class="st-foot">${foot}</div>`;
+}
+$('#start').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b || b.disabled || !stView) return;
+  const c = CFG[stView], d = b.dataset, kb = e.detail === 0;   // 키보드로 눌렀으면 다시 그린 뒤 같은 버튼에 포커스
+  const sel = d.m ? `[data-m="${d.m}"]` : d.o ? `[data-o="${d.o}"][data-v="${d.v}"]` : '';
+  if(d.m){ if(online && d.m === 'ai') stAsk = true; else if(!online){ c.mode = d.m; stSave(); } }
+  else if(d.o){ if(online && !online.host) return; c[d.o] = d.o === 'people' ? +d.v : d.v; stSave(); roomSend(); }
+  else if(d.call){ stCalled.add(d.call); window.lobby?.call(d.call); }
+  else if(d.a === 'go') return stGo();
+  else if(d.a === 'back') return stBack();
+  else if(d.a === 'stay') stAsk = false;
+  else if(d.a === 'leave'){ const ai = stAsk; stAsk = false; netLeave(); c.mode = 'ai'; if(ai) return stGo(); }
+  stRender();
+  if(kb && sel) $('#start ' + sel)?.focus();
+});
+// 시작: 친구면 방장만, 2명 이상일 때. 모두에게 go → 각자 stStart
+function stGo(){
+  const v = stView, c = CFG[v];
+  if(c.mode === 'friends'){ if(!online?.host || online.seats < 2) return; send({t:'go', v, cfg:c}); }
+  stSave(); stStart(v, c);
+}
+function stStart(v, c){
+  const side = stOpts(GAMES[v]).find(o => o.side);
+  if(online && side){ const s = +c[side.id]; online.me = online.seat === 0 ? s : online.seat === 1 ? 3 - s : 2; }
+  const g = GAMES[v]; playing = v;
+  run(v, () => (g.setup?.start || g.reset)?.(c));
+}
+function stBack(){
+  if(online && !online.host) return;
+  if(playing !== stView) return go('lobby');
+  send({t:'resume', v:stView}); run(stView);
+}
+// 방장: 대기실 상태(게임·설정·이름)를 손님들에게
+function roomSend(){ if(online?.host && stView) send({t:'room', v:stView, cfg:CFG[stView], names:netNames()}); }
+mhandlers.room = m => {
+  if(online?.host || !GAMES[m.v]) return;
+  online.names = m.names; Object.assign(CFG[m.v], m.cfg, {mode:'friends'});
+  if(curView !== m.v){ curView = m.v; location.hash = m.v; }
+  stOpen(m.v);
+};
+mhandlers.go = m => {
+  if(online?.host || !GAMES[m.v]) return;
+  Object.assign(CFG[m.v], m.cfg, {mode:'friends'}); playing = m.v;
+  if(curView !== m.v){ curView = m.v; location.hash = m.v; }
+  stStart(m.v, CFG[m.v]);
+};
+mhandlers.resume = m => { if(!online?.host && playing === m.v && stView === m.v) run(m.v); };
+mhandlers.hi = m => { if(!online?.host) return; Object.assign(online.conns[m.from], {nm:String(m.name || '').slice(0, 12), pid:m.pid}); roomSend(); stRender(); };
+// 게임 중 헤더 버튼: 방장·혼자는 ⚙ 설정(시작 화면으로), 손님은 나가기
+function setupBtnSync(){
+  const b = $('#setupBtn'); b.hidden = !GAMES[curView] || !!stView;
+  b.textContent = online && !online.host ? '나가기' : '⚙ 설정';
+}
+$('#setupBtn').onclick = () => { if(online && !online.host) netLeave(); else stOpen(curView); };
+addEventListener('DOMContentLoaded', () => window.lobby?.onChange(() => stRender()));
 
 /* ================= 오목 ================= */
 const N = 15, canvas = $('#gCanvas'), ctx = canvas.getContext('2d');
@@ -396,7 +581,7 @@ const gT = {w:0,l:0,d:0};
 // 오목·알까기·배구 공용: 끝나면 판 위 [한 판 더!] + 결과·연승 글자
 const streakTxt = n => n >= 2 ? ` 🔥 ${n}연승` : '';
 function againShow(sel, on, txt){ const el = $(sel); el.hidden = !on; if(on) el.querySelector('b').textContent = txt; }
-const gLevel = seg($('#gLevel'), ()=>{}), gSide = seg($('#gSide'), v => { if(online) netSide(+v); else gNew(); });
+const gLevel = () => CFG.gomoku.level, gSide = () => CFG.gomoku.side;
 const human = () => online ? online.me : +gSide(), ai = () => 3 - human();
 const turn = () => gHist.length % 2 ? 2 : 1;
 
@@ -600,7 +785,7 @@ const aCv = $('#aCanvas'), actx = aCv.getContext('2d');
 const R = 0.028, MU = 0.0002, VMAX = 0.024, E = 0.9, STEPS_PER_FRAME = 2, DRAG_MAX = 0.35;
 let stones, aTurn, aMoving, aOver, aDrag = null, aThinking = false, aZapped = false, aStreak = 0, aFx = null;
 const aT = {w:0,l:0,d:0};
-const aLevel = seg($('#aLevel'), ()=>{}), aSide = seg($('#aSide'), v => { if(online) netSide(+v); else aNew(); });
+const aLevel = () => CFG.alkkagi.level, aSide = () => CFG.alkkagi.side;
 const aHuman = () => online ? online.me : +aSide();
 
 function aNew(){
@@ -805,7 +990,7 @@ let vp, vb, vScore, vServe, vPause = 0, vAfter = null, vOver, vFlash, vRemote = 
 let vLoopOn = false, vLast = 0, vAcc = 0, vFrame = 0, vSent = '';
 let vStreak = 0, vRun = {w:0, n:0}, vBoom = null, vSpk = 0;   // 연승 / 연속 득점 / 강스파이크 연출
 const vT = {w:0,l:0,d:0};
-const vLevel = seg($('#vLevel'), ()=>{});
+const vLevel = () => CFG.volley.level;
 const vMe = () => online ? online.me : 1;
 
 function vServeReset(){
@@ -1024,6 +1209,11 @@ function vDraw(){
 addEventListener('resize', () => { gDraw(); aDraw(); vDraw(); });
 
 /* 시작 */
+// 기본 게임 셋도 시작 화면에 등록 (카드·화면은 위 HTML에 직접 있음)
+const SIDE_BW = [['1','흑 (선수)'],['2','백 (후수)']];
+regGame({id:'gomoku', title:'오목', desc:'15×15 판, 다섯 개를 먼저 잇는 사람이 승리', reset:() => gNew(), setup:{levels:true, opts:[{id:'side', label:'내 돌', side:true, choices:SIDE_BW}]}});
+regGame({id:'alkkagi', title:'알까기', desc:'돌을 튕겨서 상대 돌을 판 밖으로', reset:() => aNew(), setup:{levels:true, opts:[{id:'side', label:'내 돌', side:true, choices:SIDE_BW}]}});
+regGame({id:'volley', title:'배구', desc:'말랑이 배구, 점프·스파이크로 11점 선승', reset:() => vNew(), setup:{levels:true, seat:i => ['빨강', '파랑'][i]}});
 gNew(); aNew(); vNew();
 // 게임 파일들이 다 붙은 뒤 첫 화면
 addEventListener('DOMContentLoaded', () => show(location.hash.slice(1)));
@@ -1036,9 +1226,9 @@ const HELP = {
   alkkagi: ['상대 돌을 판 밖으로 다 쳐내면 승', [['쏘기', '내 돌 끌어당겼다 놓기']], '한 번에 두 개 이상 쳐내면 더블!'],
   volley: ['공이 상대 바닥에 닿으면 1점, 11점 먼저 (10:10부터 2점 차)', [['이동', K('← →')+' / '+K('A D')], ['점프', K('↑')+' / '+K('W')], ['스파이크', '점프 중 '+K('Enter')+' / '+K('F')]], '↑ 누른 채 스파이크하면 낮고 길게 날아가요'],
   football: ['4번 안에 노란 선 넘기, 엔드존 들어가면 7점', [['이동', K('← ↑ → ↓')], ['패스', K('S')+' (노란 고리 = 받을 사람)'], ['피하기', K('D')], ['태클 (수비)', K('A')], ['선수 바꾸기 (수비)', K('Q')]], '1분 30초 경기'],
-  spot: ['다른 곳 7개 중 더 많이 찾으면 승', [['찾기', '어느 쪽 그림이든 클릭']], '틀리게 누르면 1.5초 못 눌러요'],
+  spot: ['다른 곳 7개 중 더 많이 찾으면 승', [['찾기', '어느 쪽 그림이든 클릭·터치']], '틀리게 누르면 1.5초 못 눌러요'],
   stork: ['20m 먼저 도착', [['왼다리 · 오른다리', K('A D')+' / '+K('← →')]], '누르면 다리 뻗고, 떼면 디뎌요. 쭉 뻗었을 때 떼기! 덜 뻗으면 뒤로 비틀, 오래 끌면 앞으로 꽈당. 흔들리면(화면이 붉어짐) 좋은 걸음으로 균형 잡기'],
-  artillery: ['상대 탱크 체력 0 만들기', [['이동', K('← →')+' (연료만큼)'], ['각도', K('↑ ↓')+' / 마우스'], ['발사', K('Space')+' 꾹 → 떼기'], ['무기', K('1 2 3')]], '바람 보고 쏘세요'],
+  artillery: ['상대 탱크 체력 0 만들기', [['이동', K('← →')+' (연료만큼)'], ['각도', K('↑ ↓')+' / 마우스'], ['발사', K('Space')+' 꾹 → 떼기'], ['무기', K('1 2 3')]], '바람 보고 쏘세요 · 선공은 판마다 바뀌어요'],
   poker: ['남의 칩 다 따면 우승', [['내 차례', '폴드 · 체크/콜 · 올인!'], ['금액 정하기', '레이즈 ▾'], ['족보', '내 카드 옆에 떠요']], '모두 올인하면 카드를 한 장씩 펼쳐요'],
   fighter: ['상대 체력 0 만들면 KO, 3판 2선승', [['이동', K('A D')+' / '+K('← →')], ['점프', K('W')+' / '+K('↑')], ['막기', K('S')+' / '+K('↓')+' 꾹'], ['펀치', K('F')+' / '+K('K')], ['발차기', K('G')+' / '+K('L')], ['필살기', K('H')+' / '+K(';')+' (게이지 가득)']], '체력이 적을수록 게이지가 빨리 차요. 역전 노리기!'],
   fps: ['목표 킬을 먼저 채우거나 3분 뒤 더 많이 잡은 팀이 승리', [['조준', '화면 클릭 → 마우스 (Esc 풀기)'], ['이동', K('W A S D')+' · '+K('Shift')+' 걷기'], ['점프', K('Space')], ['쏘기 · 베기', '왼클릭'], ['칼 찌르기', '오른클릭'], ['재장전', K('R')], ['총 · 칼', K('1 2')], ['점수판', K('Tab')]], '머리 맞히면 한 방! 칼은 등 뒤에서 2배'],

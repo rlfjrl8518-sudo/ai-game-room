@@ -3,6 +3,8 @@
 // 접속자·부르기·채팅은 Firebase 실시간 DB rooms/방열쇠/ 아래 (규칙: database.rules.json, 열쇠 모르면 못 읽음). 게임 연결은 그대로 PeerJS
 // ponytail: 로그인 없음 — 열쇠를 아는 사람은 누구나 읽고 씀(초대장 사이트와 같은 수준). 채팅은 지우지 않고 계속 쌓임(화면엔 최근 50개)
 const DB_URL = 'https://minimollae-game-default-rtdb.asia-southeast1.firebasedatabase.app';
+// 게임 대기실(index.html 시작 화면)이 쓰는 작은 API: lobby.people() → [{id, name}], lobby.call(id), lobby.onChange(fn), lobby.name, lobby.id
+const lobby = window.lobby = {name:null, id:null, people:() => [], call(){}, subs:[], onChange(fn){ this.subs.push(fn); }};
 (() => {
   const store = (k, v) => { try { if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} };
   const q = new URLSearchParams(location.search);
@@ -26,6 +28,7 @@ const DB_URL = 'https://minimollae-game-default-rtdb.asia-southeast1.firebasedat
   if(store('mm.name')) start(store('mm.name')); else askName();
 
   function start(NAME){
+    lobby.name = NAME; lobby.id = ID;
     $('#me').innerHTML = `🙂 <b>${esc(NAME)}</b>${OWNER ? ' <button class="btn" id="mkInv">초대 링크</button>' : ''} <button class="btn" id="rename">이름 바꾸기</button>`;
     $('#rename').onclick = () => { store('mm.name', ''); location.reload(); };
     if(OWNER) $('#mkInv').onclick = showInvite;
@@ -37,13 +40,13 @@ const DB_URL = 'https://minimollae-game-default-rtdb.asia-southeast1.firebasedat
     R.child('people').on('value', snap => {
       for(const id in people) delete people[id];
       Object.entries(snap.val() || {}).forEach(([id, p]) => { if(id !== ID) people[id] = p; });
-      drawPeople();
+      drawPeople(); lobby.subs.forEach(f => f());
     });
     // 누가 나를 부르면
     R.child('calls/' + ID).on('child_added', snap => {
       const m = snap.val(); snap.ref.remove();
       if(!m || online || Date.now() - m.at > 60000) return;
-      netMsg(`<b>${esc(m.name)}</b>님이 같이 하재요! <button class="btn primary" id="cYes">좋아</button> <button class="btn" id="cNo">다음에</button>`);
+      netMsg(`<b>${esc(m.name)}</b>님이 같이 하재요! 수락하면 대기실로 가요. <button class="btn primary" id="cYes">좋아</button> <button class="btn" id="cNo">다음에</button>`);
       $('#cYes').onclick = () => guestJoin(m.room);
       $('#cNo').onclick = () => netMsg('다음에 하기로 했어요.');
     });
@@ -88,17 +91,19 @@ const DB_URL = 'https://minimollae-game-default-rtdb.asia-southeast1.firebasedat
         : '<span class="who" style="color:var(--muted)">지금 접속한 친구 없음</span>';
     }
     drawPeople();
-    $('#people').onclick = e => {
-      const b = e.target.closest('[data-call]'); if(!b) return;
-      const p = people[b.dataset.call]; if(!p) return;
+    // 부르기: 방을 열고(PeerJS) 그 방 id를 상대 calls/에 남김. 상단 목록·게임 대기실 둘 다 이걸 씀
+    lobby.people = () => Object.entries(people).map(([id, p]) => ({id, name: p.name}));
+    lobby.call = id => {
+      const p = people[id]; if(!p) return;
       if(online && !online.host) return netMsg('방장만 친구를 부를 수 있어요.');
-      if(online && online.seats >= MAX_PEOPLE) return netMsg(`방이 꽉 찼어요 (최대 ${MAX_PEOPLE}명).`);
+      if(online && online.seats >= netCap()) return netMsg(`방이 꽉 찼어요 (${netCap()}명).`);
       netMsg('방 여는 중…');
       hostOpen(room => {
-        R.child(`calls/${b.dataset.call}/${ID}`).set({name: NAME, room, at: Date.now()});
-        if(!online) netMsg(`<b>${esc(p.name)}</b>님을 불렀어요. 수락하면 바로 시작해요. 이 창은 닫지 마세요.`);
+        R.child(`calls/${id}/${ID}`).set({name: NAME, room, at: Date.now()});
+        if(!online) netMsg(`<b>${esc(p.name)}</b>님을 불렀어요. 수락하면 대기실로 들어와요. 이 창은 닫지 마세요.`);
       });
     };
+    $('#people').onclick = e => { const b = e.target.closest('[data-call]'); if(b) lobby.call(b.dataset.call); };
 
     // 채팅: DB에 계속 남음. 화면엔 최근 50개
     $('#chatBtn').hidden = false;

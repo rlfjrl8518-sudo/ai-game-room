@@ -61,16 +61,14 @@ addGame({id:ID, title:'황새 걷기 경주', desc:'똑바로 못 걷는 황새,
   html:`<div class="board-box"><canvas class="board court" id="hCanvas" aria-label="황새 경주 트랙 (위 빨강, 아래 파랑)"></canvas></div>
     <aside class="side">
       <div class="status" id="hStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">AI 난이도</span>
-        <div class="seg" id="hLevel"><button data-v="0" aria-pressed="true">쉬움</button><button data-v="1">보통</button><button data-v="2">어려움</button></div></div>
       <div class="row"><button class="btn primary" id="hNew">새 경주</button></div>
       <div class="tally" id="hTally"></div>
-      <div class="note">키를 누르는 동안 그 다리가 앞으로 뻗고, 떼면 그 발을 디뎌요. 왼다리·오른다리를 번갈아 눌러요. 다리가 앞으로 쭉 뻗었을 때 떼면 좋은 걸음. 덜 뻗고 떼면 뒤로 비틀, 너무 끌면 앞으로 엎어져요. 나쁜 걸음이 쌓이면 몸이 흔들흔들(화면이 붉어짐) — 침착하게 좋은 걸음을 이어 가면 다시 잡혀요. 두 키를 같이 누르거나 막 연타하면 꽈당!<br>조작: A·D 또는 ←·→</div>
     </aside>`,
-  show:() => { draw(); start(); }, reset:() => newRace()});
+  show:() => { draw(); start(); }, reset:() => newRace(),
+  setup:{levels:true, seat:i => ['빨강 (위)', '파랑 (아래)'][i]}});
 
 const cv = $('#hCanvas'), c = cv.getContext('2d');
-const level = seg($('#hLevel'), () => {});
+const level = () => CFG[ID].level;
 const me = () => online ? online.me : 1;
 const font = (w, px) => `${w} ${Math.round(px)}px ${cssVar('--f-body')}`;
 

@@ -313,20 +313,15 @@ addGame({
     <aside class="side">
       <div class="score" id="fpScore"></div>
       <div class="status" id="fpStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group" id="fpGMode"><span class="label">모드</span>
-        <div class="seg" id="fpMode"><button data-v="0" aria-pressed="true">라이플</button><button data-v="1">칼전</button></div></div>
-      <div class="group"><span class="label">맵</span>
-        <div class="seg" id="fpMap"><button data-v="0" aria-pressed="true">창고</button><button data-v="1">정원 (칼전)</button></div></div>
-      <div class="group"><span class="label">인원 (팀당 · 혼자 할 때)</span>
-        <div class="seg" id="fpSize"><button data-v="1">1:1</button><button data-v="2">2:2</button><button data-v="3" aria-pressed="true">3:3</button><button data-v="4">4:4</button></div></div>
-      <div class="group"><span class="label">봇 난이도</span>
-        <div class="seg" id="fpLvl"><button data-v="0" aria-pressed="true">쉬움</button><button data-v="1">보통</button><button data-v="2">어려움</button></div></div>
       <div class="row"><button class="btn primary" id="fpNew">새 경기</button></div>
       <div class="tally" id="fpTally"></div>
-      <div class="note">화면 클릭 → 마우스로 조준(<b>Esc</b> 풀기 · 혼자면 일시정지) · <b>W A S D</b> 이동 · <b>Shift</b> 걷기(조준 안정) · 왼클릭 사격/베기 · 오른클릭 칼 찌르기 · <b>R</b> 재장전 · <b>1</b> 총 <b>2</b> 칼 · <b>Tab</b> 점수판. 머리 맞히면 한 방, 칼은 등 뒤에서 2배. 목표 킬을 먼저 채우거나 3분 뒤 더 많이 잡은 팀이 승리. 친구는 짝수·홀수 자리로 팀이 나뉘고 빈자리는 봇이 채워요.</div>
     </aside>`,
   show:() => { fpUpdate(); fpStart(); },
-  reset:() => { G = null; fpNew(); }
+  reset:() => { G = null; fpNew(); },
+  setup:{levels:true, maxPeople:8, seat:i => i % 2 ? '파랑 팀' : '빨강 팀', opts:[
+    {id:'count', label:'인원 (나 + 봇)', only:'ai', def:'3', choices:[['1','1 : 1'],['2','2 : 2'],['3','3 : 3'],['4','4 : 4']]},
+    {id:'map', label:'맵', def:'0', choices:[['0','창고'],['1','정원 (칼전)']]},
+    {id:'weapon', label:'무기', def:'0', choices:[['0','라이플'],['1','칼전']], if:c => c.map === '0'}]}
 });
 
 const fpCv = $('#fpGl'), fpHud = $('#fpHud'), fpH = fpHud.getContext('2d');
@@ -334,17 +329,11 @@ let G = null, fpMeI = 0, fpYaw = 0, fpPitch = 0, fpLife = -1, fpCounted = false,
 let fpLoopOn = false, fpLast = 0, fpAcc = 0, fpPrev = null;
 const fpMouse = {l:0, r:0}, fpT = {w:0, l:0, d:0}, fpPerf = {n:0, ms:0};
 const fx = {tr:[], dmg:[], feed:[], hm:0, hk:0, km:null, hurt:0, kick:0, mf:0, rl:0, sw:0, ammo:30, swd:0, amp:0, wk:0, pt:[], dc:[], swx:0, swy:0, land:0, pvy:0, wt:0};
-const fpSegCb = () => { if(online && !online.host){ fpSyncSegs(G?.cfg); return; } fpNew(); };
-const fpMode = seg($('#fpMode'), fpSegCb), fpMap = seg($('#fpMap'), fpSegCb), fpSize = seg($('#fpSize'), fpSegCb), fpLvl = seg($('#fpLvl'), fpSegCb);
+const fpMode = () => CFG.fps.weapon, fpMap = () => CFG.fps.map, fpSize = () => CFG.fps.count, fpLvl = () => CFG.fps.level;
 const fpSeat = () => online ? online.seat : 0;
-const fpName = i => { const p = G.P[i]; return p.seat === fpSeat() ? '나' : p.seat < 0 ? '봇 ' + p.bn : p.seat ? '손님 ' + p.seat : '방장'; };
+const fpName = i => { const p = G.P[i]; return p.seat === fpSeat() ? '나' : p.seat < 0 ? '봇 ' + p.bn : netNames()[p.seat] || (p.seat ? '손님 ' + p.seat : '방장'); };
 const fpRGB = h => [1,3,5].map(k => parseInt(h.slice(k, k+2), 16)/255);
 
-function fpSyncSegs(cfg){   // 손님: 방장 설정을 그대로 보여 줌
-  if(!cfg) return;
-  const set = (id, v) => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v));
-  set('#fpMode', FP_M[cfg.map].knife ? 1 : cfg.mode); set('#fpMap', cfg.map); set('#fpSize', cfg.size); set('#fpLvl', cfg.lvl);
-}
 // 새 경기 (방장·혼자). 사람은 seat 짝수 빨강·홀수 파랑, 빈자리는 봇
 function fpNew(){
   if(online && !online.host){ G = null; fpUpdate(); return; }
@@ -356,7 +345,7 @@ function fpNew(){
   if(online) send({t:'fpc', cfg, roster});
 }
 function fpBegin(cfg, roster){
-  G = fpNewGame(cfg, roster); fpSyncSegs(cfg);
+  G = fpNewGame(cfg, roster);
   fpMeI = Math.max(0, G.P.findIndex(p => p.seat === fpSeat()));
   fpLife = -1; fpCounted = false; fpEvBuf = []; fpRemote = [];
   Object.assign(fx, {tr:[], dmg:[], feed:[], hm:0, hk:0, km:null, hurt:0, kick:0, mf:0, rl:0, sw:0, pt:[], dc:[]});
@@ -449,9 +438,7 @@ $('#fpNew').onclick = () => { if(online && !online.host) send({t:'fpn'}); else f
 function fpUpdate(){
   const st = $('#fpStatus');
   tally($('#fpTally'), fpT);
-  for(const id of ['#fpGMode', '#fpMap', '#fpSize', '#fpLvl']){ const el = $(id).closest('.group'); el.style.opacity = online && !online.host ? .55 : 1; el.style.pointerEvents = online && !online.host ? 'none' : ''; }
   if(!G){ $('#fpScore').innerHTML = '<span>빨강</span>0 : 0<span>파랑</span>'; return setStatus(st, '방장을 기다리는 중…', '방장이 맵·인원을 정해요'); }
-  $('#fpGMode').style.opacity = G.M.knife ? .45 : $('#fpGMode').style.opacity;
   $('#fpScore').innerHTML = `<span>빨강</span>${G.score[1]} : ${G.score[2]}<span>파랑</span>`;
   const me = G.P[fpMeI], sub = `${G.M.name} · ${G.mode ? '칼전' : '라이플'} · ${G.cfg.size}:${G.cfg.size} · 목표 ${G.target}킬`;
   if(G.over) setStatus(st, G.over === 3 ? '무승부' : G.over === me.team ? '승리!' : '패배', '곧 다음 경기가 시작돼요 · ' + sub, G.over < 3 ? tCls(G.over) : '', G.over === me.team);

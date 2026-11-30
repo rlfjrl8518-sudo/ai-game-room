@@ -13,16 +13,12 @@ addGame({
     <aside class="side">
       <div class="score" id="fScore"></div>
       <div class="status" id="fStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">AI 난이도</span>
-        <div class="seg" id="fLevel"><button data-v="0" aria-pressed="true">쉬움</button><button data-v="1">보통</button><button data-v="2">어려움</button></div></div>
-      <div class="group"><span class="label">내 팀</span>
-        <div class="seg" id="fSide" data-side><button data-v="1" aria-pressed="true">빨강 (→ 공격)</button><button data-v="2">파랑 (← 공격)</button></div></div>
       <div class="row"><button class="btn primary" id="fNew">새 경기</button></div>
       <div class="tally" id="fTally"></div>
-      <div class="note"><b>방향키</b> 이동. 공격: 공 가진 선수(패스가 날아가는 동안엔 받을 리시버)를 조작 · <b>S</b> 패스(누른 방향 리시버, 방향 없으면 가장 빈 리시버 · 파란 선 넘기 전만) · <b>D</b> 스핀(잠깐 태클 회피). 수비: <b>A</b> 다이브 태클 · <b>Q</b> 공에 가까운 선수로 바꾸기. 4번 안에 노란 선을 넘으면 퍼스트 다운, 엔드존에 들어가면 터치다운 7점. 시계는 플레이 중에만 흘러요.</div>
     </aside>`,
   show:() => { fDraw(); fStart(); },
-  reset:() => fNew()
+  reset:() => fNew(),
+  setup:{levels:true, opts:[{id:'side', label:'내 팀', side:true, choices:[['1','빨강 (→)'],['2','파랑 (←)']]}]}
 });
 
 const fCv = $('#fCanvas'), fctx = fCv.getContext('2d');
@@ -35,7 +31,7 @@ let fp, fb, fScore, fTime, fOff, fLos, fLine, fDown, fPhase = 'set', fPhT, fPlay
 let fFx = {key:'', shake:0, flash:0, conf:[], hint:0, hintK:'', hintOff:0, last:0}, fStop = 0;   // 화면 효과(그리기 쪽에서만, 손님도 상태 변화로 계산)
 let fLoopOn = false, fLast = 0, fAcc = 0, fFrame = 0, fSent = '';
 const fT = {w:0,l:0,d:0};
-const fLevel = seg($('#fLevel'), ()=>{}), fSide = seg($('#fSide'), v => { if(online) netSide(+v); else fNew(); });
+const fLevel = () => CFG.football.level, fSide = () => CFG.football.side;
 const fHuman = () => online ? online.me : +fSide();
 const fDir = c => c===1 ? 1 : -1;
 const fRole = p => (p.c===fOff ? ['QB','OL','WR','WR','RB'] : ['DL','CB','CB','LB','S'])[p.n];

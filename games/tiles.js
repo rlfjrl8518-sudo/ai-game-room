@@ -203,32 +203,26 @@ addGame({
   </div>
   <aside class="side">
     <div class="status" id="tlStatus"><div class="who"></div><div class="sub"></div></div>
-    <div class="group"><span class="label">규칙 (빠른 판 = 10장·첫 등록 15)</span>
-      <div class="seg" id="tlMode"><button data-v="1" aria-pressed="true">빠른 판</button><button data-v="0">정식</button></div></div>
-    <div class="group"><span class="label">인원 (혼자 할 때)</span>
-      <div class="seg" id="tlN"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4" aria-pressed="true">4명</button></div></div>
-    <div class="group"><span class="label">AI 난이도</span>
-      <div class="seg" id="tlLvl"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
-    <div class="group"><span class="label">차례 시간 (온라인)</span>
-      <div class="seg" id="tlTime"><button data-v="0">없음</button><button data-v="30" aria-pressed="true">30초</button><button data-v="60">60초</button></div></div>
     <div class="row"><button class="btn primary" id="tlNew">새 게임</button></div>
     <div class="tally" id="tlTally"></div>
-    <div class="note">1~13 네 가지 색 두 벌 + 조커 2장, 빠른 판은 각자 10장(정식 14장). 그룹 = 같은 숫자 다른 색 3~4장, 런 = 같은 색 연속 3장 이상(13 다음 1 없음), 조커는 아무 타일 대신.<br>
-      타일을 끌어다 판의 세트 사이나 빈 곳(새 세트)에 놓고 완료. 판의 세트도 쪼개고 붙일 수 있어요(첫 등록 후). 이번 차례에 낸 타일(금색 테두리)은 패로 되돌릴 수 있어요. 차례 끝엔 모든 세트가 맞아야 하고 1장 이상 내야 해요.<br>
-      막히면 💡 힌트 — 낼 수 있는 타일이 반짝여요. 첫 등록은 내 타일로만 합 15 이상(정식 30). 못 내면 한 장 가져오기. 먼저 다 털면 승리, 더미가 떨어져 모두 못 내면 남은 점수(조커 30) 적은 사람 승. 하늘색 테두리 = 직전에 낸 타일.</div>
+    <div class="note">그룹 = 같은 숫자 다른 색 3~4장 · 런 = 같은 색 연속 3장+ · 조커는 아무 타일 대신. 금색 테두리 = 이번에 낸 타일(되돌리기 가능), 하늘색 = 직전에 낸 타일.</div>
   </aside>`,
   show:() => render(),
-  reset:() => { clearTimeout(aiTimer); clearTimeout(turnTimer); G = null; pub = null; if(isHost()) newGame(); else render(); }
+  reset:() => { clearTimeout(aiTimer); clearTimeout(turnTimer); G = null; pub = null; if(isHost()) newGame(); else render(); },
+  setup:{levels:true, maxPeople:4, opts:[
+    {id:'count', label:'인원 (나 + AI)', only:'ai', def:'4', choices:[['2','2명'],['3','3명'],['4','4명']]},
+    {id:'rule', label:'규칙', def:'1', choices:[['1','빠른 판 (10장)'],['0','정식 (14장)']]},
+    {id:'time', label:'차례 시간', only:'friends', def:'30', choices:[['0','없음'],['30','30초'],['60','60초']]}]}
 });
 
 let G = null, pub = null, myHand = [], rack = [], board = [], bad = [], err = '', waiting = false, counted = null, aiTimer = 0, turnTimer = 0, deadline = 0, drag = null, hot = null, hint = null;
 const T = {w:0, l:0, d:0};
-const tlN = seg($('#tlN'), () => { if(isHost()) newGame(); }), tlLvl = seg($('#tlLvl'), () => {}), tlTime = seg($('#tlTime'), () => {}), tlMode = seg($('#tlMode'), () => { if(isHost()) newGame(); });
+const tlN = () => CFG.tiles.count, tlLvl = () => CFG.tiles.level, tlTime = () => CFG.tiles.time, tlMode = () => CFG.tiles.rule;
 const me = () => online ? online.seat : 0, isHost = () => !online || online.host;
 const myTurn = () => pub && !pub.over && !waiting && pub.cur === me();
 const merge = () => rack.filter(id => myHand.includes(id)).concat(myHand.filter(id => !rack.includes(id)));
 const clone = b => b.map(s => s.slice());
-const name = i => i === me() ? '나' : i < pub.humans ? `${i + 1}번${i === 0 ? '(방장)' : ''}` : `AI ${i - pub.humans + 1}`;
+const name = i => i === me() ? '나' : i < pub.humans ? netNames()[i] || `${i + 1}번${i === 0 ? '(방장)' : ''}` : `AI ${i - pub.humans + 1}`;
 
 // 진행자: 새 게임·상태 뿌리기 (공개 상태 + 각자 자기 패만 sendTo)
 function newGame(){

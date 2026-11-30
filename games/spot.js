@@ -70,16 +70,13 @@ addGame({id:'spot', title:'틀린그림 찾기', desc:'두 그림에서 다른 �
   <aside class="side">
     <div class="score" id="dScore"></div>
     <div class="status" id="dStatus"><div class="who"></div><div class="sub"></div></div>
-    <div class="group"><span class="label">AI 난이도</span>
-      <div class="seg" id="dLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
     <div class="row"><button class="btn primary" id="dNew">새 그림</button></div>
     <div class="tally" id="dTally"></div>
-    <div class="note">두 그림 중 어느 쪽을 눌러도 돼요. 먼저 찾은 사람 색 동그라미가 양쪽에 쳐지고, 7곳을 다 찾으면 더 많이 찾은 쪽이 승리. 틀린 곳을 누르면 땡! 1.5초 동안 못 눌러요. 사라짐·바뀜·뒤집힘·커짐·기울어짐·색 바뀜이 섞여 있어요.</div>
   </aside>`,
   show: () => { dDraw(); if(!loopOn){ loopOn = true; last = 0; requestAnimationFrame(dLoop); } },
-  reset: () => dNew()});
+  reset: () => dNew(), setup:{levels:true, seat:i => ['빨강', '파랑'][i]}});
 
-const cv = $('#dCanvas'), c = cv.getContext('2d'), level = seg($('#dLevel'), ()=>{});
+const cv = $('#dCanvas'), c = cv.getContext('2d'), level = () => CFG.spot.level;
 const EF = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif', LOCK = 1500, NEAR = 2500;
 // ctx.filter 없는 브라우저(옛 사파리)는 색 바뀜을 따로 그려 덧칠 — 틀린 곳 생성은 그대로라 온라인 양쪽이 같음
 const FILTER = 'filter' in CanvasRenderingContext2D.prototype, tc = document.createElement('canvas'), tx = tc.getContext('2d');

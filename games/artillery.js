@@ -168,22 +168,17 @@ addGame({
       <div class="status" id="artStatus"><div class="who"></div><div class="sub"></div></div>
       <div class="group"><span class="label">무기 (1·2·3)</span>
         <div class="seg" id="artWeap"><button data-v="0" aria-pressed="true">기본탄</button><button data-v="1">대형탄</button><button data-v="2">3연발</button></div></div>
-      <div class="group"><span class="label">AI 난이도</span>
-        <div class="seg" id="artLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
-      <div class="group"><span class="label">내 색</span>
-        <div class="seg" id="artSide" data-side><button data-v="1" aria-pressed="true">빨강</button><button data-v="2">파랑</button></div></div>
       <div class="row"><button class="btn primary" id="artNew">새 게임</button></div>
       <div class="tally" id="artTally"></div>
-      <div class="note">←→ 이동 (턴마다 연료 제한) · ↑↓ 또는 마우스로 포신 각도 · Space나 마우스 버튼을 누르고 있으면 힘이 차고, 떼면 발사 · 1·2·3 무기 선택. 선공은 판마다 바뀌고 바람은 턴마다 바뀌어요. 체력이 0이 되거나 뚫린 구멍으로 떨어지면 패배.</div>
     </aside>`,
   show:() => { draw(); startLoop(); },
   reset,
+  setup:{levels:true, opts:[{id:'side', label:'내 색', side:true, choices:[['1','빨강'],['2','파랑']]}]},
 });
 
 const cv = $('#artCv'), ctx = cv.getContext('2d');
 const T = {w:0, l:0, d:0};
-const level = seg($('#artLevel'), ()=>{}), weap = seg($('#artWeap'), ()=>{});
-const side = seg($('#artSide'), v => { if(online) netSide(+v); else start(newSeed()); });
+const level = () => CFG.artillery.level, side = () => CFG.artillery.side, weap = seg($('#artWeap'), ()=>{});
 const me = () => online ? (online.seat > 1 ? 0 : online.me) : +side();
 const newSeed = () => { let s; do s = Math.floor(Math.random()*2147483647); while(G && mapOf(s) === G.map); return s; };   // 매판 다른 맵
 let G = null, mapAt = 0, ai = null, aiMem = [],  charging = false, mouseDown = false, fx = [], nums = [], shake = 0, cloud = 0, sentM = '', frame = 0, uiSig = '', counted = false;

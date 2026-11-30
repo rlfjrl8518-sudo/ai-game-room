@@ -218,28 +218,23 @@ addGame({
         <button class="btn" data-k="min">최소</button><button class="btn" data-k="half">½팟</button><button class="btn" data-k="pot">팟</button><button class="btn" data-k="all">올인</button><button class="btn primary" id="pkRaise">레이즈</button></div></div>
     <aside class="side">
       <div class="status" id="pkStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">인원 (혼자 할 때, 나 + AI)</span>
-        <div class="seg" id="pkCount"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4" aria-pressed="true">4명</button></div></div>
-      <div class="group"><span class="label">AI 난이도</span>
-        <div class="seg" id="pkLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
       <div class="row"><button class="btn primary" id="pkNew">새 게임</button></div>
       <details class="pk-rank"><summary>족보 보기 (센 순서)</summary><ol id="pkRanks">${[
         ['로열 스트레이트 플러시','같은 무늬 10·J·Q·K·A'], ['스트레이트 플러시','같은 무늬로 5장 연속'], ['포카드','같은 숫자 4장'], ['풀하우스','같은 숫자 3장 + 2장'],
         ['플러시','같은 무늬 5장'], ['스트레이트','숫자 5장 연속 (무늬 상관없음)'], ['트리플','같은 숫자 3장'], ['투페어','같은 숫자 2장이 두 쌍'], ['원페어','같은 숫자 2장'], ['하이카드','아무것도 없음 → 높은 카드로 비교']
       ].map(([a, b], k) => `<li data-c="${9-k}"><b>${a}</b> — ${b}</li>`).join('')}</ol></details>
       <div class="tally" id="pkTally"></div>
-      <div class="note">내 카드 2장 + 가운데 5장으로 가장 센 족보를 만들면 판돈을 가져가요. 내 차례엔 폴드(포기)·체크/콜(따라가기)·올인! 중 하나 — 금액을 정하고 싶으면 레이즈 ▾. 지금 내 족보는 내 카드 옆에 떠요. 칩 1000씩 시작, 블라인드는 ${LV_HANDS}판마다 오름, 마지막 한 명이 우승. 온라인은 방장이 딜러, 빈 자리는 AI, ${AFK}초 안에 안 고르면 자동 체크/폴드.</div>
     </aside>`,
   show: () => { if(!online || online.host){ if(S) tick(); else pkNew(); } else render(); },
-  reset: () => { clearTimeout(timer); S = null; V = null; deadline = 0; myHole = []; holeHand = 0; if(!online || online.host) pkNew(); else render(); }
+  reset: () => { clearTimeout(timer); S = null; V = null; deadline = 0; myHole = []; holeHand = 0; if(!online || online.host) pkNew(); else render(); },
+  setup: {levels:true, maxPeople:4, opts:[{id:'count', label:'인원 (나 + AI)', only:'ai', def:'4', choices:[['2','2명'],['3','3명'],['4','4명']]}]}
 });
 
 const cv = $('#pkCanvas'), cx = cv.getContext('2d');
 let S = null, V = null, myHole = [], holeHand = 0, timer = 0, counted = false, amtKey = '', deadline = 0, fxT = 0, fxKey = '';
 const setV = v => { V = v; deadline = v.left ? Date.now() + v.left * 1000 : 0; };
 const pkT = {w:0, l:0, d:0};
-const level = seg($('#pkLevel'), () => {});
-const count = seg($('#pkCount'), () => { if(!online) pkNew(); });
+const level = () => CFG.poker.level, count = () => CFG.poker.count;
 const mySeat = () => online ? online.seat : 0;
 const nm = i => i === mySeat() ? '나' : V.P[i].name;
 const won = n => n.toLocaleString('ko-KR');
@@ -251,7 +246,7 @@ function pkNew(){
   if(!online){ ps.push({name:'나'}); for(let k=1;k<+count();k++) ps.push({name:'AI '+k, ai:true}); }
   else {
     const hs = Math.min(online.seats, 4), n = hs;   // 온라인은 사람끼리만 (5번째 사람부터는 구경)
-    for(let i=0;i<n;i++) ps.push(i < hs ? {name: i ? '손님 '+i : '방장'} : {name:'AI '+(i-hs+1), ai:true});
+    for(let i=0;i<n;i++) ps.push(i < hs ? {name: netNames()[i] || (i ? '손님 '+i : '방장')} : {name:'AI '+(i-hs+1), ai:true});
   }
   S = newTable(ps); startHand(S); tick();
 }
