@@ -233,7 +233,7 @@ const name = i => i === me() ? '나' : i < pub.humans ? `${i + 1}번${i === 0 ? 
 // 진행자: 새 게임·상태 뿌리기 (공개 상태 + 각자 자기 패만 sendTo)
 function newGame(){
   if(!isHost()){ send({t:'tlnew'}); return; }
-  const humans = online ? online.seats : 1;
+  const humans = online ? Math.min(online.seats, 4) : 1;   // 5번째 사람부터는 구경
   G = deal(Math.max(humans, +tlN()), Math.random, tlMode() === '1'); G.humans = humans; G.gid = Date.now();
   broadcast();
 }
@@ -255,7 +255,7 @@ function broadcast(){
   }, sec * 1000); }
   const P = {t:'tls', board:g.board, counts:g.hands.map(h => h.length), cur:g.cur, opened:g.opened, n:g.n, humans:g.humans, pool:g.pool.length,
     turnNo:g.turnNo, over:g.over, win:g.win, scores:g.scores, fresh:g.fresh, gid:g.gid, need:g.need, left};
-  if(online) for(let s = 1; s < online.seats; s++) sendTo(s, {...P, hand:g.hands[s]});
+  if(online) for(let s = 1; s < online.seats; s++) sendTo(s, {...P, hand:g.hands[s] || []});
   recv({...P, hand:g.hands[0]});
 }
 // 모두: 상태 받기. 차례가 바뀌면 작업 중인 판·패를 새 상태로

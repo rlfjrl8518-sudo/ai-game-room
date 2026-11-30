@@ -308,7 +308,7 @@ addEventListener('blur', () => keys.clear());
 
 /* ---------- 온라인 (PeerJS: 브라우저끼리 직접 연결, 로그인 없음) ---------- */
 // ponytail: PeerJS 공용 중계서버(0.peerjs.com) 사용. 회사망 등에서 연결이 막히면 TURN 서버 추가
-// 별 모양: 초대한 사람(방장, seat 0)에게 최대 3명이 붙음. 손님끼리는 직접 연결 없음
+// 별 모양: 초대한 사람(방장, seat 0)에게 최대 7명이 붙음(총 8명, 총싸움 4:4). 포커·타일은 앞 4명만 참가. 손님끼리는 직접 연결 없음
 // online = {host, seat, seats, me, conns(방장: 인덱스=seat, 0은 null) | conn(손님)}
 //   seat: 0=방장, 1~3=들어온 순서 · seats: 사람 수(2~4) · me: 2인 게임에서 내 색 1/2 (seat 2·3은 2인 게임 구경)
 // send(m): 방장이면 모든 손님에게, 손님이면 방장에게 · sendTo(seat, m): 방장이 한 명에게만
@@ -318,12 +318,13 @@ let online = null;
 const send = m => { if(!online) return; if(online.host) online.conns.forEach(c => c && c.open && c.send(m)); else online.conn.send(m); };
 const sendTo = (seat, m) => { const c = online?.host && online.conns[seat]; if(c && c.open) c.send(m); };
 const handlers = {}, mhandlers = {};
+const MAX_PEOPLE = 8;
 const RELAY = new Set(['move', 'gnew', 'shot', 'anew', 'artm', 'artf']);
 const netMsg = t => { $('#netMsg').innerHTML = t; };
 const netResetAll = () => { gNew(); aNew(); vNew(); NET_RESETS.forEach(f => f()); };
 function netReady(){
   const two = online.seat <= 1 ? ` · 2인 게임에선 <b>${online.me===1?'흑·빨강 (선수)':'백·파랑 (후수)'}</b>` : ' · 2인 게임은 구경, 여러 명 게임은 참가';
-  netMsg(`<b>친구와 연결됨 · ${online.seats}명</b> · 나는 ${online.host ? '방장' : (online.seat+1) + '번'}${two} · 게임을 고르면 모두 같이 바뀌어요.${online.host && online.seats < 4 ? '<br>더 부르려면 접속자 목록에서 같이 하기' : ''}`);
+  netMsg(`<b>친구와 연결됨 · ${online.seats}명</b> · 나는 ${online.host ? '방장' : (online.seat+1) + '번'}${two} · 게임을 고르면 모두 같이 바뀌어요.${online.host && online.seats < MAX_PEOPLE ? '<br>더 부르려면 접속자 목록에서 같이 하기' : ''}`);
   for(const el of document.querySelectorAll('.seg[data-side]')) el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v===online.me));
   netResetAll();
 }
@@ -340,7 +341,7 @@ function hostSeats(){   // 자리 다시 매기고 모두에게 알림
 function hostAttach(conn){
   conn.on('open', () => {
     if(!online) online = {host:true, seat:0, seats:1, me:1, conns:[null]};
-    if(online.conns.length >= 4){ conn.close(); return; }
+    if(online.conns.length >= MAX_PEOPLE){ conn.close(); return; }
     online.conns.push(conn); hostSeats();
   });
   conn.on('data', m => {

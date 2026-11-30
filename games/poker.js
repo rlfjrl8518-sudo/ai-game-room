@@ -253,8 +253,8 @@ function pkNew(){
   const ps = [];
   if(!online){ ps.push({name:'나'}); for(let k=1;k<+count();k++) ps.push({name:'AI '+k, ai:true}); }
   else {
-    const n = +fill() ? 4 : online.seats;
-    for(let i=0;i<n;i++) ps.push(i < online.seats ? {name: i ? '손님 '+i : '방장'} : {name:'AI '+(i-online.seats+1), ai:true});
+    const hs = Math.min(online.seats, 4), n = +fill() ? 4 : hs;   // 5번째 사람부터는 구경
+    for(let i=0;i<n;i++) ps.push(i < hs ? {name: i ? '손님 '+i : '방장'} : {name:'AI '+(i-hs+1), ai:true});
   }
   S = newTable(ps); startHand(S); tick();
 }

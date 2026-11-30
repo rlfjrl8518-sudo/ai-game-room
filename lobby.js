@@ -92,7 +92,7 @@ const DB_URL = 'https://minimollae-game-default-rtdb.asia-southeast1.firebasedat
       const b = e.target.closest('[data-call]'); if(!b) return;
       const p = people[b.dataset.call]; if(!p) return;
       if(online && !online.host) return netMsg('방장만 친구를 부를 수 있어요.');
-      if(online && online.seats >= 4) return netMsg('방이 꽉 찼어요 (최대 4명).');
+      if(online && online.seats >= MAX_PEOPLE) return netMsg(`방이 꽉 찼어요 (최대 ${MAX_PEOPLE}명).`);
       netMsg('방 여는 중…');
       hostOpen(room => {
         R.child(`calls/${b.dataset.call}/${ID}`).set({name: NAME, room, at: Date.now()});
