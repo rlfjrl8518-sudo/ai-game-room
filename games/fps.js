@@ -122,13 +122,31 @@ function fpLos(M, a, b){
 }
 // 원(반지름 .3) vs 막힌 칸: 축마다 따로 밀어서 벽 따라 미끄러짐
 function fpMove(M, p, dx, dz){
-  const r = .3, hit = (x, z) => {
-    for(let cz = Math.floor(z-r); cz <= Math.floor(z+r); cz++) for(let cx = Math.floor(x-r); cx <= Math.floor(x+r); cx++)
-      if(cx < 0 || cz < 0 || cx >= M.W || cz >= M.D || M.blk[cz*M.W + cx]) return true;
+  const r = .3, y = p.y || 0, hit = (x, z) => {
+    for(let cz = Math.floor(z-r); cz <= Math.floor(z+r); cz++) for(let cx = Math.floor(x-r); cx <= Math.floor(x+r); cx++){
+      if(cx < 0 || cz < 0 || cx >= M.W || cz >= M.D) return true;
+      const i = cz*M.W + cx; if(M.blk[i] && (!M.h[i] || M.h[i] > y + .05)) return true;   // 물(높이 0)은 늘 막힘, 블록은 발보다 높으면 막힘
+    }
     return false;
   };
   if(!hit(p.x+dx, p.z)) p.x += dx;
   if(!hit(p.x, p.z+dz)) p.z += dz;
+}
+// 발밑 높이: 걸쳐 있는 블록 중 가장 높은 윗면
+function fpGround(M, p){
+  let g = 0; const r = .29;
+  for(let cz = Math.floor(p.z-r); cz <= Math.floor(p.z+r); cz++) for(let cx = Math.floor(p.x-r); cx <= Math.floor(p.x+r); cx++){
+    const i = cz*M.W + cx; if(M.blk[i] && M.h[i] <= p.y + .05) g = Math.max(g, M.h[i]);
+  }
+  return g;
+}
+// 점프·중력: 바닥에 있을 때 Space면 뛰어오름 (1칸 상자 위로 올라갈 만큼)
+function fpJump(M, p, k){
+  const g = fpGround(M, p);
+  if(k.jump && p.y <= g + .001 && p.vy <= 0) p.vy = .19;
+  p.vy -= .012; p.y += p.vy;
+  if(p.y <= g){ p.y = g; p.vy = 0; }
+  if(M.roof && p.y > M.roof - 1.85){ p.y = M.roof - 1.85; p.vy = Math.min(0, p.vy); }
 }
 // 입력 k(f·b·l·r·walk)대로 걷기, 움직인 거리 반환
 function fpWalk(M, p, k){
@@ -141,7 +159,7 @@ function fpPath(M, a, b){   // 칸 BFS, a 다음 칸부터 b까지
   const prev = new Int16Array(M.W*M.D).fill(-1), q = [a]; prev[a] = a;
   for(let h = 0; h < q.length && prev[b] < 0; h++){
     const c = q[h];
-    for(const n of [c+1, c-1, c+M.W, c-M.W]) if(n >= 0 && n < prev.length && prev[n] < 0 && !M.blk[n]){ prev[n] = c; q.push(n); }
+    for(const n of [c+1, c-1, c+M.W, c-M.W]) if(n >= 0 && n < prev.length && prev[n] < 0 && (!M.blk[n] || n === b)){ prev[n] = c; q.push(n); }
   }
   if(prev[b] < 0) return [];
   const path = []; for(let c = b; c !== a; c = prev[c]) path.unshift(c);
@@ -153,7 +171,7 @@ function fpNewGame(cfg, roster){
   const M = FP_M[cfg.map] || FP_M[0], size = cfg.size;
   const G = {cfg, M, mode: M.knife ? 1 : cfg.mode, lvl:cfg.lvl, target:[0,10,15,20,25][size] || 25, time:180*60, t:0, score:[0,0,0], over:0, overT:0, ev:[], P:[]};
   let bn = 0;
-  roster.forEach(([team, seat], i) => G.P.push({i, team, seat, bn: seat < 0 ? ++bn : 0, kills:0, deaths:0, life:0, wk:0, x:0, z:0, yaw:0, pitch:0, hp:100, flash:0, mf:0, sw:0}));
+  roster.forEach(([team, seat], i) => G.P.push({i, team, seat, bn: seat < 0 ? ++bn : 0, kills:0, deaths:0, life:0, wk:0, x:0, z:0, y:0, vy:0, oy:0, yaw:0, pitch:0, hp:100, flash:0, mf:0, sw:0}));
   G.P.forEach(p => fpSpawn(G, p));
   return G;
 }
@@ -164,7 +182,7 @@ function fpSpawn(G, p){   // 자기 진영에서 적과 가장 먼 칸
     const x = c % M.W + .5, z = (c / M.W | 0) + .5, v = Math.min(99, ...foes.map(q => Math.hypot(q.x-x, q.z-z))) + Math.random()*3;
     if(v > bv){ bv = v; best = c; }
   }
-  p.x = p.ox = best % M.W + .5; p.z = p.oz = (best / M.W | 0) + .5;
+  p.x = p.ox = best % M.W + .5; p.z = p.oz = (best / M.W | 0) + .5; p.y = p.oy = p.vy = 0;
   p.yaw = Math.atan2(M.D/2 - p.z, M.W/2 - p.x); p.pitch = 0;
   Object.assign(p, {hp:100, dead:0, prot:100, ammo:30, reload:0, cd:0, wpn:G.mode, bloom:0, rc:0, mv:0, life:p.life+1, ai:null});
 }
@@ -182,18 +200,18 @@ function fpShoot(G, p){   // 소총 한 발: 움직이거나 연사하면 퍼짐
   const s = .004 + Math.min(p.mv, 5)*.007 + p.bloom;
   p.bloom = Math.min(.05, p.bloom + .008); p.rc = Math.min(.12, p.rc + .018);
   const yaw = p.yaw + (Math.random()-.5)*2*s, pit = p.pitch + p.rc*.5 + (Math.random()-.5)*2*s;
-  const o = [p.x, 1.6, p.z], d = [Math.cos(pit)*Math.cos(yaw), Math.sin(pit), Math.cos(pit)*Math.sin(yaw)];
+  const o = [p.x, p.y + 1.6, p.z], d = [Math.cos(pit)*Math.cos(yaw), Math.sin(pit), Math.cos(pit)*Math.sin(yaw)];
   let t = fpRay(G.M, o, d, 60), hit = null;
-  for(const q of G.P) if(q.team !== p.team && q.hp > 0){ const u = fpBox(o, d, [q.x-.3, 0, q.z-.3, q.x+.3, 1.8, q.z+.3]); if(u < t){ t = u; hit = q; } }
-  G.ev.push(['s', p.i, Math.round((o[0]+d[0]*t)*10), Math.round((1.6+d[1]*t)*10), Math.round((o[2]+d[2]*t)*10)]);
-  if(hit){ const head = 1.6 + d[1]*t > 1.42; fpHurt(G, p, hit, head ? 100 : 25, head, 0); }
+  for(const q of G.P) if(q.team !== p.team && q.hp > 0){ const u = fpBox(o, d, [q.x-.3, q.y, q.z-.3, q.x+.3, q.y + 1.8, q.z+.3]); if(u < t){ t = u; hit = q; } }
+  G.ev.push(['s', p.i, Math.round((o[0]+d[0]*t)*10), Math.round((o[1]+d[1]*t)*10), Math.round((o[2]+d[2]*t)*10)]);
+  if(hit){ const head = o[1] + d[1]*t - hit.y > 1.42; fpHurt(G, p, hit, head ? 100 : 25, head, 0); }
 }
 function fpKnife(G, p, heavy){   // 베기(빠름)·찌르기(셈), 등 뒤면 2배
   p.cd = heavy ? 55 : 24; p.sw = heavy ? -14 : 14;
   let best = null, bd = heavy ? 1.7 : 2;
   for(const q of G.P) if(q.team !== p.team && q.hp > 0){
     const dx = q.x-p.x, dz = q.z-p.z, d = Math.hypot(dx, dz);
-    if(d < bd && Math.abs(fpAng(Math.atan2(dz, dx) - p.yaw)) < .8 && fpLos(G.M, [p.x,1.4,p.z], [q.x,1.2,q.z])){ bd = d; best = q; }
+    if(d < bd && Math.abs(q.y - p.y) < 1.3 && Math.abs(fpAng(Math.atan2(dz, dx) - p.yaw)) < .8 && fpLos(G.M, [p.x,p.y+1.4,p.z], [q.x,q.y+1.2,q.z])){ bd = d; best = q; }
   }
   if(best){ const back = Math.cos(best.yaw - Math.atan2(best.z-p.z, best.x-p.x)) > .4; fpHurt(G, p, best, (heavy ? 70 : 34) * (back ? 2 : 1), back, 1); }
 }
@@ -202,7 +220,7 @@ function fpStep(G, inp){
   if(G.over){ G.overT++; return; }
   G.t++;
   for(const p of G.P){
-    p.ox = p.x; p.oz = p.z;
+    p.ox = p.x; p.oz = p.z; p.oy = p.y;
     if(p.flash) p.flash--; if(p.mf) p.mf--; if(p.sw) p.sw -= Math.sign(p.sw);
     if(p.hp <= 0){ if(--p.dead <= 0) fpSpawn(G, p); continue; }
     const k = inp[p.i] || {};
@@ -210,7 +228,7 @@ function fpStep(G, inp){
       if(Number.isFinite(k.yaw)) p.yaw = fpAng(k.yaw);
       if(Number.isFinite(k.pitch)) p.pitch = Math.max(-1.4, Math.min(1.4, k.pitch));
     }
-    p.mv = fpWalk(G.M, p, k) * 60;
+    p.mv = fpWalk(G.M, p, k) * 60; fpJump(G.M, p, k);
     if(p.prot) p.prot--; if(p.cd > 0) p.cd--;
     p.bloom *= .92; p.rc *= .9;
     if(G.mode) p.wpn = 1;
@@ -232,7 +250,7 @@ function fpBot(G, p){
   const b = p.ai || (p.ai = {path:[], pt:0, tgt:-1, seen:0, sd:0, st:0, ox:0, oy:0, ay:1.2, sx:p.x, sz:p.z});
   if((G.t + p.i) % 6 === 0){
     let best = -1, bd = 45;
-    for(const q of G.P) if(q.team !== p.team && q.hp > 0){ const d = Math.hypot(q.x-p.x, q.z-p.z); if(d < bd && fpLos(M, [p.x,1.6,p.z], [q.x,1.3,q.z])){ bd = d; best = q.i; } }
+    for(const q of G.P) if(q.team !== p.team && q.hp > 0){ const d = Math.hypot(q.x-p.x, q.z-p.z); if(d < bd && fpLos(M, [p.x,p.y+1.6,p.z], [q.x,q.y+1.3,q.z])){ bd = d; best = q.i; } }
     if(best !== b.tgt){ b.tgt = best; b.seen = G.t; b.ay = Math.random() < L.hd ? 1.62 : 1.15; }
     if(G.t % 36 < 6){ b.ox = (Math.random()-.5)*2*L.er; b.oy = (Math.random()-.5)*L.er; }
   }
@@ -248,7 +266,7 @@ function fpBot(G, p){
     const ready = G.t - b.seen > L.re;
     if(p.wpn === 0){
       engage = true;
-      const ty = Math.atan2(dz, dx) + b.ox; turn(ty, Math.atan2(b.ay - 1.6, d) + b.oy, L.tr);
+      const ty = Math.atan2(dz, dx) + b.ox; turn(ty, Math.atan2(q.y + b.ay - p.y - 1.6, d) + b.oy, L.tr);
       if(ready && Math.abs(fpAng(ty - k.yaw)) < Math.atan(.28/d) + .01 && Math.random() < L.sk) k.fire = 1;
       if(--b.st <= 0){ b.sd = [-1, 0, 1][Math.random()*3|0]; b.st = 30 + Math.random()*50; }
       k.f = d > 12; k.b = d < 3;
@@ -344,9 +362,9 @@ function fpBegin(cfg, roster){
   Object.assign(fx, {tr:[], dmg:[], feed:[], hm:0, hk:0, km:null, hurt:0, kick:0, mf:0, rl:0, sw:0});
   fpUpdate();
 }
-const fpInput = () => ({f:keys.has('KeyW')|0, b:keys.has('KeyS')|0, l:keys.has('KeyA')|0, r:keys.has('KeyD')|0, walk:(keys.has('ShiftLeft') || keys.has('ShiftRight'))|0,
+const fpInput = () => ({f:keys.has('KeyW')|0, b:keys.has('KeyS')|0, l:keys.has('KeyA')|0, r:keys.has('KeyD')|0, walk:(keys.has('ShiftLeft') || keys.has('ShiftRight'))|0, jump:keys.has('Space')|0,
   fire:fpMouse.l, alt:fpMouse.r, reload:keys.has('KeyR')|0, w:keys.has('Digit1') ? 0 : keys.has('Digit2') ? 1 : -1, yaw:fpYaw, pitch:fpPitch, life:fpLife});
-const FP_BITS = ['f','b','l','r','walk','fire','alt','reload'];
+const FP_BITS = ['f','b','l','r','walk','fire','alt','reload','jump'];
 
 // 60Hz 한 스텝: 방장·혼자는 시뮬, 손님은 내 이동만 미리 해 보고 입력 전송
 function fpTick(){
@@ -365,7 +383,7 @@ function fpTick(){
       if(G.t % 3 === 0 || G.over){
         const q = v => Math.round(v*100);
         send({t:'fps', p:G.P.map(p => [q(p.x), q(p.z), q(p.yaw), q(p.pitch), p.hp, p.dead, p.ammo, p.wpn,
-          (p.prot>0) | (p.reload>0)<<1 | (p.mf>0)<<2 | (p.sw>0)<<3 | (p.sw<0)<<4 | (p.flash>0)<<5, p.kills, p.deaths, p.life]),
+          (p.prot>0) | (p.reload>0)<<1 | (p.mf>0)<<2 | (p.sw>0)<<3 | (p.sw<0)<<4 | (p.flash>0)<<5, p.kills, p.deaths, p.life, q(p.y)]),
           s:[G.score[1], G.score[2]], tm:G.time, o:G.over, e:fpEvBuf});
         fpEvBuf = [];
       }
@@ -375,8 +393,9 @@ function fpTick(){
     if(G.overT > 420) fpNew();   // 7초 뒤 다음 경기
   } else {
     if(me.hp > 0){
-      me.ox = me.x; me.oz = me.z; me.yaw = fpYaw;
-      fpWalk(G.M, me, k);
+      me.ox = me.x; me.oz = me.z; me.oy = me.y; me.yaw = fpYaw;
+      fpWalk(G.M, me, k); fpJump(G.M, me, k);
+      if(me.sy !== undefined && me.vy === 0 && Math.abs(me.sy - me.y) > .5) me.y = me.sy;   // 높이 어긋나면 착지 때 맞춤
       if(me.sx !== undefined){ const e = Math.hypot(me.sx-me.x, me.sz-me.z); if(e > 1.5){ me.x = me.ox = me.sx; me.z = me.oz = me.sz; } else { me.x += (me.sx-me.x)*.04; me.z += (me.sz-me.z)*.04; } }
     }
     if(++fpSendT % 2 === 0){ let bits = 0; FP_BITS.forEach((n, j) => { if(k[n]) bits |= 1 << j; }); send({t:'fpi', b:bits, w:k.w, y:Math.round(fpYaw*1000), p:Math.round(fpPitch*1000), l:fpLife}); }
@@ -393,9 +412,9 @@ mhandlers.fps = m => {
   if(online?.host || !G) return;
   m.p.forEach((a, i) => {
     const p = G.P[i]; if(!p) return;
-    const [x, z, yaw, pit, hp, dead, ammo, wpn, fl, kills, deaths, life] = a, born = life !== p.life;
-    p.sx = x/100; p.sz = z/100; p.syaw = yaw/100;
-    if(p.rx === undefined || born){ p.rx = p.x = p.ox = p.sx; p.rz = p.z = p.oz = p.sz; p.ryaw = p.yaw = p.syaw; }
+    const [x, z, yaw, pit, hp, dead, ammo, wpn, fl, kills, deaths, life, y = 0] = a, born = life !== p.life;
+    p.sx = x/100; p.sz = z/100; p.syaw = yaw/100; p.sy = y/100;
+    if(p.rx === undefined || born){ p.rx = p.x = p.ox = p.sx; p.rz = p.z = p.oz = p.sz; p.ryaw = p.yaw = p.syaw; p.ry = p.y = p.oy = p.sy; }
     if(i !== fpMeI){ p.pitch = pit/100; }
     Object.assign(p, {hp, dead, ammo, wpn, kills, deaths, life, prot:fl & 1, reload:fl & 2 ? 1 : 0, mf:fl & 4 ? 3 : 0, sw:fl & 8 ? 7 : fl & 16 ? -7 : 0, flash:fl & 32 ? 8 : 0});
   });
@@ -560,7 +579,7 @@ const FP_SKIN = [.93,.74,.58];
 function fpChar(o, p, x, z, yaw, rt){
   const base = fpRGB(TEAM[p.team]), f = p.flash ? .85 : p.prot && (rt/120|0) % 2 ? .35 : 0, mix = c => c.map(v => v*(1-f) + f);
   const col = mix(base), dark = mix(base.map(v => v*.5)), skin = mix(FP_SKIN), gun = mix([.2,.21,.23]);
-  let m = m4mul(m4T(x, 0, z), m4Ry(-yaw));
+  let m = m4mul(m4T(x, p.dy || 0, z), m4Ry(-yaw));
   if(p.hp <= 0){ const a = Math.min(1, (150 - p.dead)/18) * 1.5; m = m4mul(m, m4mul(m4T(0, .16*Math.sin(a), 0), m4Rz(a))); }
   const sw = Math.sin(p.rwk*3.2)*.65*p.amp, at = (px, py, pz, r) => m4mul(m, m4mul(m4T(px, py, pz), m4Rz(r)));
   for(const s of [-1, 1]) fpBoxMesh(o, at(0, .8, s*.11, sw*s), [-.12,-.8,-.1], [.12,0,.1], 12, dark);
@@ -615,8 +634,8 @@ function fpDraw(a){
   // 그릴 위치: 방장은 스텝 사이 보간, 손님은 받은 상태 쪽으로 부드럽게
   const me = G.P[fpMeI], sm = 1 - Math.exp(-dt*14);
   for(const p of G.P){
-    if(guest && p.i !== fpMeI && p.rx !== undefined){ p.rx += (p.sx - p.rx)*sm; p.rz += (p.sz - p.rz)*sm; p.ryaw += fpAng(p.syaw - p.ryaw)*sm; p.dx = p.rx; p.dz = p.rz; p.dyaw = p.ryaw; }
-    else { p.dx = p.ox + (p.x - p.ox)*a; p.dz = p.oz + (p.z - p.oz)*a; p.dyaw = p.yaw; }
+    if(guest && p.i !== fpMeI && p.rx !== undefined){ p.rx += (p.sx - p.rx)*sm; p.rz += (p.sz - p.rz)*sm; p.ryaw += fpAng(p.syaw - p.ryaw)*sm; p.ry += (p.sy - p.ry)*sm; p.dx = p.rx; p.dz = p.rz; p.dyaw = p.ryaw; p.dy = p.ry; }
+    else { p.dx = p.ox + (p.x - p.ox)*a; p.dz = p.oz + (p.z - p.oz)*a; p.dy = (p.oy || 0) + ((p.y || 0) - (p.oy || 0))*a; p.dyaw = p.yaw; }
     const mv = p.lx === undefined ? 0 : Math.hypot(p.dx - p.lx, p.dz - p.lz); p.lx = p.dx; p.lz = p.dz;
     p.rwk = (p.rwk || 0) + mv; p.amp = (p.amp || 0) + ((mv > dt*.8 ? 1 : 0) - (p.amp || 0))*sm;
   }
@@ -630,7 +649,7 @@ function fpDraw(a){
   const k60 = dt*60;
   fx.kick *= Math.pow(.86, k60); fx.mf = Math.max(0, fx.mf - k60); fx.rl = Math.max(0, fx.rl - k60); fx.sw = fx.sw > 0 ? Math.max(0, fx.sw - k60) : Math.min(0, fx.sw + k60);
   // 카메라 (죽으면 바닥으로)
-  const dead = me.hp <= 0, eyeY = dead ? 1.6 - Math.min(1, (150 - me.dead)/25)*1.2 : 1.6, yaw = fpYaw, pit = fpPitch + fx.kick*.6;
+  const dead = me.hp <= 0, eyeY = (me.dy || 0) + (dead ? 1.6 - Math.min(1, (150 - me.dead)/25)*1.2 : 1.6), yaw = fpYaw, pit = fpPitch + fx.kick*.6;
   const f = [Math.cos(pit)*Math.cos(yaw), Math.sin(pit), Math.cos(pit)*Math.sin(yaw)], P = m4P(1.2, cw/ch, .05, 90), VP = m4mul(P, m4Look([me.dx, eyeY, me.dz], f));
   const fog = M.roof ? [.1,.11,.13] : [.62,.78,.92];
   gl.clearColor(...fog, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -655,13 +674,13 @@ function fpDrawHud(W, H, VP, me, dt){
   // 총알 자국 선
   X.lineWidth = 1.5;
   for(const t of fx.tr){
-    const p = G.P[t.i], a = t.i === fpMeI ? [cx + 60*S, H*.86] : scr(p.dx + Math.cos(p.dyaw)*.8, 1.18, p.dz + Math.sin(p.dyaw)*.8), b = scr(t.x, t.y, t.z);
+    const p = G.P[t.i], a = t.i === fpMeI ? [cx + 60*S, H*.86] : scr(p.dx + Math.cos(p.dyaw)*.8, p.dy + 1.18, p.dz + Math.sin(p.dyaw)*.8), b = scr(t.x, t.y, t.z);
     if(a && b){ X.strokeStyle = `rgba(255,230,140,${t.t/6})`; X.beginPath(); X.moveTo(...a); X.lineTo(...b); X.stroke(); }
     t.t -= k60;
   }
   fx.tr = fx.tr.filter(t => t.t > 0);
   // 같은 팀 머리 위 표시
-  for(const p of G.P) if(p.i !== fpMeI && p.team === me.team && p.hp > 0){ const s = scr(p.dx, 2.15, p.dz); if(s){ X.fillStyle = TEAM[p.team]; X.beginPath(); X.moveTo(s[0]-6, s[1]-8); X.lineTo(s[0]+6, s[1]-8); X.lineTo(s[0], s[1]); X.fill(); } }
+  for(const p of G.P) if(p.i !== fpMeI && p.team === me.team && p.hp > 0){ const s = scr(p.dx, p.dy + 2.15, p.dz); if(s){ X.fillStyle = TEAM[p.team]; X.beginPath(); X.moveTo(s[0]-6, s[1]-8); X.lineTo(s[0]+6, s[1]-8); X.lineTo(s[0], s[1]); X.fill(); } }
   // 피격: 붉은 테두리 + 맞은 방향
   if(fx.hurt > 0){ const g = X.createRadialGradient(cx, cy, Math.min(W, H)*.3, cx, cy, Math.max(W, H)*.7); g.addColorStop(0, 'rgba(200,0,0,0)'); g.addColorStop(1, `rgba(200,0,0,${fx.hurt*.45})`); X.fillStyle = g; X.fillRect(0, 0, W, H); fx.hurt = Math.max(0, fx.hurt - dt*2); }
   for(const d of fx.dmg){
