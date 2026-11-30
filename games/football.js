@@ -1,5 +1,5 @@
 /* ================= 미식축구 ================= */
-// 실시간 5:5, 플레이 중에만 흐르는 2분. 좌표는 야드: x 0~120(엔드존 10씩, 빨강은 → 공격), y 0~53.3
+// 실시간 5:5, 플레이 중에만 흐르는 1분 30초. 좌표는 야드: x 0~120(엔드존 10씩, 빨강은 → 공격), y 0~53.3
 // 온라인은 배구처럼 방장이 물리를 돌리고 상태를 보내고, 손님은 키 입력만 보냄 (메시지 접두사 f)
 addGame({
   id:'football', title:'미식축구', desc:'패스·러닝·다이브 태클, 4번 안에 10야드', tag:'AI · 친구 대전', wide:true, keys:true,
@@ -26,12 +26,13 @@ addGame({
 });
 
 const fCv = $('#fCanvas'), fctx = fCv.getContext('2d');
-const FL = 120, FW = 53.3, FCY = FW/2, FPR = .9, FMARG = 3.2, F_MATCH = 120*60, F_SNAP = 60, F_DEAD = 110;
+const FL = 120, FW = 53.3, FCY = FW/2, FPR = .9, FMARG = 3.2, F_MATCH = 90*60, F_SNAP = 60, F_DEAD = 110;
 const F_SPD = {QB:.12, OL:.1, WR:.14, RB:.135, DL:.115, CB:.13, LB:.125, S:.13};   // 야드/스텝
 // 루트: [이름, [[앞으로, 바깥쪽], …], 끝나면 멈춤]
 const F_ROUTES = [['고', [[30,0]]], ['슬랜트', [[3,0],[16,-12]]], ['아웃', [[8,0],[8,14]]], ['컬', [[11,0],[8,-1]], true], ['포스트', [[11,0],[32,-13]]]];
 const F_RB_ROUTES = [['플랫', [[1,0],[4,10]]], ['컬', [[6,0],[5,-1]], true]];
 let fp, fb, fScore, fTime, fOff, fLos, fLine, fDown, fPhase = 'set', fPhT, fPlayT, fMsg = null, fMsgT = 0, fNext, fCtl = [0,0,0], fPrev = [null,{},{}], fRemote = {}, fHumanTeam = [false,false,false], fCam = 60;
+let fFx = {key:'', shake:0, flash:0, conf:[], hint:0, hintK:'', hintOff:0, last:0}, fStop = 0;   // 화면 효과(그리기 쪽에서만, 손님도 상태 변화로 계산)
 let fLoopOn = false, fLast = 0, fAcc = 0, fFrame = 0, fSent = '';
 const fT = {w:0,l:0,d:0};
 const fLevel = seg($('#fLevel'), ()=>{}), fSide = seg($('#fSide'), v => { if(online) netSide(+v); else fNew(); });
@@ -83,15 +84,16 @@ function fBestRec(c){   // 가장 비고 앞쪽에 있는 리시버 [번호, 빈
   }
   return [best, bo];
 }
-function fPass(i, ix, iy, err){
+function fPassTgt(i, ix, iy){   // S를 누르면 받을 리시버 (방향키 쪽, 없으면 가장 빈 리시버)
   const q = fp[i], l = hyp(ix, iy);
   let tgt = fBestRec(q.c)[0], bv = -Infinity;
   if(l) for(const n of [2,3,4]){
     const r = fp[(q.c-1)*5+n], dx = r.x-q.x, dy = r.y-q.y, d = hyp(dx, dy) || 1, v = (dx*ix + dy*iy)/l/d - d*.004;
     if(v > bv){ bv = v; tgt = (q.c-1)*5+n; }
   }
-  if(tgt >= 0) fThrow(i, tgt, err);
+  return tgt;
 }
+function fPass(i, ix, iy, err){ const tgt = fPassTgt(i, ix, iy); if(tgt >= 0) fThrow(i, tgt, err); }
 function fThrow(i, tgt, err){   // 리시버가 지금처럼 달린다고 보고 앞질러 던짐
   const q = fp[i], r = fp[tgt]; let tx = r.x, ty = r.y, T = 20;
   for(let k=0;k<3;k++){ tx = r.x + r.vx*T; ty = r.y + r.vy*T; T = 12 + hyp(tx-q.x, ty-q.y)*1.9; }
@@ -110,7 +112,7 @@ function fLand(){   // 착지점 근처 가장 가까운 선수. 수비면 인�
   if(p.c===thr) return Math.random() < .92 ? fCatch(best) : fEndPlay('inc');
   const pi = fHumanTeam[p.c] && best===fCtl[p.c] ? .7 : fHumanTeam[thr] ? [.2,.35,.5][lvl] : .3;
   if(Math.random() >= pi) return fEndPlay('inc');
-  fCatch(best); fMsg = {a:'인터셉트!', b:'', col:TEAM[p.c]}; fMsgT = 60;
+  fCatch(best); fMsg = {a:'가로챘다!', b:'인터셉트', col:TEAM[p.c]}; fMsgT = 60;
 }
 function fSpin(p){ p.spin = 24; p.spinCd = 150; }
 function fSwitch(c){   // 공에 가장 가까운 다른 아군
@@ -210,7 +212,11 @@ function fStep(){
   const inp = fInputs(), lvl = +fLevel();
   for(const c of [1,2]) fHumanTeam[c] = !!inp[c];
   if(fMsgT) fMsgT--;
-  if(fPhase==='dead'){ if(--fPhT <= 0) fNextPlay(); return; }
+  if(fPhase==='dead'){   // 미끄러지며 멈춤, 터치다운은 슬로모션
+    const sl = fMsg?.a==='터치다운!' ? .3 : 1, dr = fMsg?.a==='터치다운!' ? .985 : .85;
+    for(const p of fp){ p.x += p.vx*sl; p.y += p.vy*sl; p.vx *= dr; p.vy *= dr; }
+    if(--fPhT <= 0) fNextPlay(); return; }
+  if(fStop > 0){ fStop--; return; }   // 히트 스톱
   if(fPhase==='set'){ for(const c of [1,2]) if(inp[c]) fPrev[c] = {...inp[c]}; if(--fPhT <= 0) fPhase = 'pre'; return; }
   fPlayT++; if(fTime > 0) fTime--;
   // 사람 행동 (누르는 순간)
@@ -260,10 +266,10 @@ function fStep(){
   if(car) for(const d of fp){
     if(d.c===car.c || d.stun || d.tk) continue;
     if(hyp(d.x-car.x, d.y-car.y) > (d.dive ? 2.1 : 2*FPR+.15)) continue;
-    if(car.spin){ d.tk = 45; if(!d.dive) d.stun = 15; continue; }   // 스핀에 속음
+    if(car.spin){ d.tk = 45; if(!d.dive) d.stun = 15; fStop = 4; continue; }   // 스핀에 속음
     const hum = fHumanTeam[d.c] && fp.indexOf(d)===fCtl[d.c];
     if(Math.random() < (d.dive ? 1 : hum ? .5 : fHumanTeam[car.c] ? [.4,.55,.75][lvl] : .6)) return fEndPlay('tackle', car.x);
-    d.tk = 45; if(!d.dive) d.stun = 20;   // 태클 실패
+    d.tk = 45; if(!d.dive) d.stun = 20; fStop = 4;   // 태클 실패 (잠깐 멈칫)
   }
   // 공
   if(car){
@@ -322,6 +328,22 @@ function fUpdate(){
 function fDraw(){
   if(!fp || fCv.offsetParent===null) return;
   const [W, H] = fitRect(fCv, fctx), c = fctx, k = H/(FW + 2*FMARG), vis = W/k, font = cssVar('--f-body');
+  const now = performance.now(), dt = Math.min(50, now - (fFx.last || now)), me = fHuman(); fFx.last = now;
+  // 새 큰 메시지가 뜨는 순간 효과 (손님도 상태 메시지로 똑같이 계산)
+  const mk = fMsgT && fMsg ? fMsg.a + '|' + fMsg.b : '';
+  if(mk && mk !== fFx.key){
+    const a = fMsg.a;
+    if(a==='터치다운!'){ fFx.shake = 8; fFx.flash = .5; fFx.conf = Array.from({length:90}, (_, i) => ({x:W/2, y:H*.42, vx:(Math.random()-.5)*W*.0016, vy:-Math.random()*H*.0016, c:['#f5d020','#fff',TEAM[1],TEAM[2],'#5fd068'][i%5], r:Math.random()*6, t:0})); }
+    else if(a==='가로챘다!'){ fFx.shake = 9; fFx.flash = .35; }
+    else if(a==='태클!' || a==='색!' || a==='세이프티!'){ fFx.shake = a==='태클!' ? 9 : 13; fFx.flash = .2; }
+  }
+  fFx.key = mk;
+  // 줄 설 때마다 조작 안내 (첫 플레이·공수 교대 땐 길게)
+  const hk = [fOff, fLos, fDown, fScore[1], fScore[2], fTime===F_MATCH].join();
+  if(fPhase==='set' && hk !== fFx.hintK){ const big = fOff !== fFx.hintOff || fTime===F_MATCH; fFx.hintK = hk; fFx.hintOff = fOff; fFx.hint = now + (big ? 4200 : 2300); fFx.sticky = big ? now + 2600 : 0; }
+  if(fPhase!=='set' && now > fFx.sticky && keys.size) fFx.hint = Math.min(fFx.hint, now + 300);   // 손대면 금방 사라짐
+  c.save();
+  if(fFx.shake > .3){ c.translate((Math.random()-.5)*fFx.shake, (Math.random()-.5)*fFx.shake); fFx.shake *= Math.pow(.86, dt/16.7); }
   // 카메라: 공을 따라 가로로만 움직임 (공 가진 팀이 나아가는 쪽을 조금 더 보여줌)
   const bt = fb.own >= 0 ? fp[fb.own].c : fb.thr || fOff;
   const want = vis > FL+6 ? FL/2 : clamp(fb.x + fDir(bt)*6, vis/2-3, FL-vis/2+3);
@@ -357,8 +379,14 @@ function fDraw(){
   }
   // 패스 착지점
   if(fb.own < 0 && fPhase==='air'){ c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,.6)'; c.setLineDash([4,4]); c.beginPath(); c.arc(X(fb.tx), Y(fb.ty), 1.9*k, 0, 7); c.stroke(); c.setLineDash([]); }
-  // 선수
-  const r = FPR*k, shown = online ? [1,2] : [fHuman()];
+  // S 누르면 받을 리시버: 노란 고리 (내가 공격, QB가 공 들고 파란 선 넘기 전)
+  const r = FPR*k, shown = online ? [1,2] : [fHuman()], qb = (me-1)*5;
+  if(fOff===me && fPhase==='pre' && fb.own===qb){
+    const mi = fMyIn(), t = fPassTgt(qb, mi.x, mi.y);
+    if(t >= 0){ const p = fp[t], x = X(p.x), y = Y(p.y), pu = 1 + .15*Math.sin(now/110);
+      c.lineWidth = 3; c.strokeStyle = '#f5d020'; c.beginPath(); c.arc(x, y, r*2*pu, 0, 7); c.stroke();
+      c.font = `900 ${Math.round(r*1.3)}px ${font}`; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.7)'; c.strokeText('S', x, y - r*3); c.fillStyle = '#f5d020'; c.fillText('S', x, y - r*3); }
+  }
   c.font = `700 ${Math.round(r*.9)}px ${font}`;
   fp.forEach((p, i) => {
     const x = X(p.x), y = Y(p.y), ang = Math.atan2(p.fy, p.fx);
@@ -399,11 +427,25 @@ function fDraw(){
   let big = null;
   if(fPhase==='over'){ const w = fScore[1]===fScore[2] ? 0 : fScore[1] > fScore[2] ? 1 : 2; big = {a: w ? `${tName(w)} 승리!` : '무승부', b:`${fScore[1]} : ${fScore[2]}`, col: w ? TEAM[w] : '#fff'}; }
   else if(fMsgT && fMsg) big = fMsg;
+  // 조작 안내 (화면 아래쪽, 서서히 사라짐)
+  const ha = fPhase==='over' || big ? 0 : clamp((fFx.hint - now)/600, 0, 1);
+  if(ha){
+    const off = fOff===me, l1 = off ? '방향키 뛰기 · S 패스 · D 피하기' : 'A 다이브 태클 · Q 선수 바꾸기', l2 = off ? '노란 선까지 4번 안에!' : '공 가진 선수를 잡아라!';
+    c.globalAlpha = ha; c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(W*.2, H*.57, W*.6, H*.13);
+    c.font = `900 ${Math.round(H*.045)}px ${font}`; c.fillStyle = '#fff'; c.fillText(l1, W/2, H*.61);
+    c.font = `800 ${Math.round(H*.034)}px ${font}`; c.fillStyle = off ? '#f5d020' : TEAM[3-me]; c.fillText(l2, W/2, H*.665); c.globalAlpha = 1;
+  }
   if(big){
+    const pop = big.a==='터치다운!' || big.a==='가로챘다!' ? 1.35 + .06*Math.sin(now/90) : 1;
     c.lineJoin = 'round'; c.lineWidth = 8; c.strokeStyle = 'rgba(0,0,0,.8)';
-    c.font = `900 ${Math.round(H*.1)}px ${font}`; c.strokeText(big.a, W/2, H*.42); c.fillStyle = big.col; c.fillText(big.a, W/2, H*.42);
+    c.font = `900 ${Math.round(H*.1*pop)}px ${font}`; c.strokeText(big.a, W/2, H*.42); c.fillStyle = big.col; c.fillText(big.a, W/2, H*.42);
     if(big.b){ c.lineWidth = 6; c.font = `800 ${Math.round(H*.045)}px ${font}`; c.strokeText(big.b, W/2, H*.53); c.fillStyle = '#fff'; c.fillText(big.b, W/2, H*.53); }
   }
+  // 색종이·번쩍
+  for(const q of fFx.conf){ q.t += dt; q.vy += .0000035*H*dt; q.x += q.vx*dt; q.y += q.vy*dt; c.fillStyle = q.c; c.fillRect(q.x, q.y, 5 + q.r, 3 + q.r*.4); }
+  fFx.conf = fFx.conf.filter(q => q.t < 2500 && q.y < H + 20);
+  if(fFx.flash > .02){ c.fillStyle = `rgba(255,255,255,${fFx.flash})`; c.fillRect(-20, -20, W+40, H+40); fFx.flash *= Math.pow(.85, dt/16.7); }
+  c.restore();
 }
 addEventListener('resize', fDraw);
 fNew();
