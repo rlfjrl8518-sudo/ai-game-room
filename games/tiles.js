@@ -218,7 +218,11 @@ function broadcast(){
     if(!mv || play(g, g.cur, mv.board, mv.used)) draw(g, g.cur);
     broadcast();
   }, 900);
-  else if(!g.over && sec){ left = sec; turnTimer = setTimeout(() => { if(G === g && g.turnNo === tn){ draw(g, g.cur); broadcast(); } }, sec * 1000); }
+  else if(!g.over && sec){ left = sec; turnTimer = setTimeout(function out(){
+    if(G !== g || g.turnNo !== tn) return;
+    if(!online && $('#view-tiles').hidden){ turnTimer = setTimeout(out, 500); return; }   // 혼자일 땐 화면 볼 때만 시간 끝
+    draw(g, g.cur); broadcast();
+  }, sec * 1000); }
   const P = {t:'tls', board:g.board, counts:g.hands.map(h => h.length), cur:g.cur, opened:g.opened, n:g.n, humans:g.humans, pool:g.pool.length,
     turnNo:g.turnNo, over:g.over, win:g.win, scores:g.scores, fresh:g.fresh, gid:g.gid, left};
   if(online) for(let s = 1; s < online.seats; s++) sendTo(s, {...P, hand:g.hands[s]});
@@ -253,7 +257,7 @@ function doDraw(){
 const hostGuard = m => online?.host && G && !G.over && m.from === G.cur && m.turn === G.turnNo;
 mhandlers.tlplay = m => { if(!hostGuard(m)) return; const e = play(G, m.from, m.board, m.used); if(e) sendTo(m.from, {t:'tlbad', msg:e.msg, bad:e.bad || []}); else broadcast(); };
 mhandlers.tldraw = m => { if(hostGuard(m)){ draw(G, m.from); broadcast(); } };
-mhandlers.tlnew = () => { if(online?.host) newGame(); };
+mhandlers.tlnew = () => { if(online?.host && (!G || G.over)) newGame(); };   // 손님은 판이 끝났을 때만 새 판
 mhandlers.tls = m => { if(!online?.host) recv(m); };
 mhandlers.tlbad = m => { if(online?.host) return; waiting = false; bad = m.bad || []; err = m.msg; render(); };
 // 차례인 사람이 판을 고치는 중이면 다른 사람 화면에 미리 보여줌 (방장이 중계)

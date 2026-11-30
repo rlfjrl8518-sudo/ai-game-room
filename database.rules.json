@@ -6,18 +6,37 @@
         "people": {
           "$id": {
             ".write": true,
-            ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 12"
+            ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 12",
+            "$other": {
+              ".validate": "$other == 'name' || $other == 'at'"
+            }
           }
         },
         "calls": {
-          "$to": { "$from": { ".write": true } }
+          "$to": {
+            "$from": {
+              ".write": true,
+              ".validate": "newData.child('room').isString() && newData.child('room').val().length <= 64 && newData.child('name').isString() && newData.child('name').val().length <= 12",
+              "$other": {
+                ".validate": "$other == 'room' || $other == 'name' || $other == 'at'"
+              }
+            }
+          }
         },
         "chat": {
-          ".indexOn": ["at"],
+          ".indexOn": [
+            "at"
+          ],
           "$m": {
             ".write": "!data.exists()",
-            ".validate": "newData.child('text').isString() && newData.child('text').val().length <= 200 && newData.child('name').isString() && newData.child('name').val().length <= 12"
+            ".validate": "newData.child('text').isString() && newData.child('text').val().length <= 200 && newData.child('name').isString() && newData.child('name').val().length <= 12",
+            "$other": {
+              ".validate": "$other == 'from' || $other == 'name' || $other == 'text' || $other == 'at'"
+            }
           }
+        },
+        "$other": {
+          ".validate": false
         }
       }
     }

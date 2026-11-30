@@ -145,7 +145,8 @@ function fAi(i, lvl){
   }
   if(role==='DL') return car ? [car.x, car.y] : [qb.x, qb.y];
   if(role==='CB'){ const w = rec(p.n+1); return [w.x + w.vx*6 + od*2, w.y + w.vy*6]; }   // 맨투맨
-  if(role==='LB'){ if(car && car.scr) return fPursue(p, car); const rb = rec(4); return [rb.x + rb.vx*6 + od*2.5, rb.y + rb.vy*6]; }
+  if(role==='LB'){ if(car && (car.scr || fPlayT > 150)) return fPursue(p, car);   // 공 들고 버티면 달려듦
+    const rb = rec(4); return [rb.x + rb.vx*6 + od*2.5, rb.y + rb.vy*6]; }
   const deep = Math.max((rec(2).x-fLos)*od, (rec(3).x-fLos)*od);   // 세이프티: 가장 깊은 리시버보다 뒤
   return [fLos + od*Math.max(13, deep+4), FCY + (fb.y-FCY)*.5];
 }

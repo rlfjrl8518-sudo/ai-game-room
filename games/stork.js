@@ -21,6 +21,7 @@ function skStep(s, held){
     s.om = s.om*SK.RET + SK.KICK; s.st = sw; s.steps++;
   } else if(s.prev[sw] && !held[sw]) s.om += SK.TRIP;   // 덜 뻗고 떼면 발을 헛디뎌 앞으로 휘청
   if(s.th > SK.TF || s.th < -SK.TB){ s.dir = s.th > 0 ? 1 : -1; s.down = SK.DOWN; s.falls++; }
+  if(held[s.st] && !s.prev[s.st]) s.om += SK.TRIP;   // 디딘 다리 키를 누르면 휘청 (번갈아 눌러야 함)
   s.prev = held.slice();
 }
 // 리듬 봇: 든 다리를 목표 각도까지 끌었다가 반응 지연 뒤 뗌. b = 봇 기억
@@ -54,20 +55,17 @@ addGame({id:ID, title:'황새 걷기 경주', desc:'두 키로 긴 다리를 번
   html:`<div class="board-box"><canvas class="board court" id="hCanvas" aria-label="황새 경주 트랙 (위 빨강, 아래 파랑)"></canvas></div>
     <aside class="side">
       <div class="status" id="hStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">상대</span>
-        <div class="seg" id="hMode"><button data-v="ai" aria-pressed="true">AI 상대</button><button data-v="2p">둘이 한 키보드</button></div></div>
       <div class="group"><span class="label">AI 난이도</span>
         <div class="seg" id="hLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
       <div class="row"><button class="btn primary" id="hNew">새 경주</button></div>
       <div class="tally" id="hTally"></div>
-      <div class="note">키를 누르는 동안 그 다리가 앞으로 뻗고, 떼면 그 발을 디뎌요. 왼다리·오른다리를 번갈아 한 번에 0.2~0.4초쯤 눌러 리듬을 타세요. 너무 오래 끌면 앞으로 엎어지고, 짧게 연타하면 헛디뎌 휘청거려요. 넘어지면 1.5초 뒤 1m 뒤에서 다시 일어나요.<br>AI 상대: A·D 또는 ←·→ · 둘이: 빨강 A·D / 파랑 ←·→</div>
+      <div class="note">키를 누르는 동안 그 다리가 앞으로 뻗고, 떼면 그 발을 디뎌요. 왼다리·오른다리를 번갈아 한 번에 0.2~0.4초쯤 눌러 리듬을 타세요. 너무 오래 끌면 앞으로 엎어지고, 짧게 연타하면 헛디뎌 휘청거려요. 넘어지면 1.5초 뒤 1m 뒤에서 다시 일어나요.<br>조작: A·D 또는 ←·→</div>
     </aside>`,
   show:() => { draw(); start(); }, reset:() => newRace()});
 
 const cv = $('#hCanvas'), c = cv.getContext('2d');
-const level = seg($('#hLevel'), () => {}), mode = seg($('#hMode'), () => { if(!online) newRace(); });
+const level = seg($('#hLevel'), () => {});
 const me = () => online ? online.me : 1;
-const two = () => !online && mode()==='2p';
 const font = (w, px) => `${w} ${Math.round(px)}px ${cssVar('--f-body')}`;
 
 function newRace(){ sk = [null, skNew(), skNew()]; bots = [null, {}, {}]; count = COUNT; tm = 0; over = 0; update(); }
@@ -75,7 +73,6 @@ const k2 = (a, b) => [keys.has(a), keys.has(b)];
 const mine = () => { const a = k2('KeyA','KeyD'), b = k2('ArrowLeft','ArrowRight'); return [a[0]||b[0], a[1]||b[1]]; };
 function inputs(){
   if(online) return online.me===1 ? [null, mine(), remote] : [null, remote, mine()];
-  if(two()) return [null, k2('KeyA','KeyD'), k2('ArrowLeft','ArrowRight')];
   return [null, mine(), skBot(sk[2], bots[2], +level())];
 }
 function step(){
@@ -88,7 +85,7 @@ function step(){
 }
 function end(w){   // w: 1 빨강, 2 파랑, 3 동시
   over = w;
-  if(online || mode()==='ai'){ w===3 ? T.d++ : w===me() ? T.w++ : T.l++; }
+  { w===3 ? T.d++ : w===me() ? T.w++ : T.l++; }
   update();
 }
 
@@ -124,11 +121,9 @@ function update(){
   tally($('#hTally'), T);
   if(over){
     if(over===3) setStatus(st, '동시 도착 · 무승부', sec);
-    else if(two()) setStatus(st, `${tName(over)} 승리`, `${sec} 만에 도착 · 새 경주를 눌러 다시`, tCls(over), true);
     else if(over===m) setStatus(st, '승리했습니다', `${sec} 만에 ${SK.GOAL}m 도착`, tCls(m), true);
     else setStatus(st, `${online ? '상대' : 'AI'} 승리`, '새 경주를 눌러 다시 해보세요.', tCls(over));
-  } else if(two()) setStatus(st, '둘이 한 키보드', `빨강 A·D / 파랑 ←·→ · ${SK.GOAL}m 먼저`);
-  else setStatus(st, `나는 ${m===1 ? '위쪽 빨강' : '아래쪽 파랑'} 황새`, `A·D 또는 ←·→ 를 번갈아 · ${SK.GOAL}m 먼저 도착`, tCls(m));
+  } else setStatus(st, `나는 ${m===1 ? '위쪽 빨강' : '아래쪽 파랑'} 황새`, `A·D 또는 ←·→ 를 번갈아 · ${SK.GOAL}m 먼저 도착`, tCls(m));
 }
 
 // 레인 하나: 하늘·먼 산·논·논두렁·거리 말뚝·깃발·황새. 카메라는 황새를 따라감

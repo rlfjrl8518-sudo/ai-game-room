@@ -44,7 +44,7 @@ function artFire(G, w, vx, vy){
   t.ammo[w]--;
   if(surf(G, t.x) < WH) t.y = surf(G, t.x);
   G.shells = (w===2 ? [.93, 1, 1.07] : [1]).map(k => ({x:t.x + vx/v*18, y:t.y - 8 + vy/v*18, vx:vx*k, vy:vy*k, w, n:0, trail:[]}));
-  G.trails = []; G.phase = 'fly'; G.wait = 0;
+  G.trails[G.turn] = []; G.phase = 'fly'; G.wait = 0;
 }
 // 포탄 한 스텝(부분 스텝 4번). 맞으면 {x,y,direct}, 판 밖이면 OUT, 아직 날면 null
 function shellTick(G, s){
@@ -96,7 +96,7 @@ function artStep(G){
   for(const s of G.shells){
     const r = shellTick(G, s);
     if(++s.n % 2 === 0) s.trail.push(s.x, s.y);
-    if(r){ s.done = true; G.trails.push(s.trail); if(r !== OUT) boom(G, r, s.w); else G.ev.push({k:'miss'}); }
+    if(r){ s.done = true; G.trails[G.turn] = s.trail; if(r !== OUT) boom(G, r, s.w); else G.ev.push({k:'miss'}); }
     else if(s.n > 3000) s.done = true;
   }
   G.shells = G.shells.filter(s => !s.done);
@@ -184,7 +184,8 @@ handlers.artf = m => {
   const t = G.tanks[G.turn]; Object.assign(t, {x:m.x, ang:m.ang, face:m.face, fuel:m.fuel, pow:0, last:m.p});
   artFire(G, m.w, m.vx, m.vy);
 };
-$('#artNew').onclick = () => { const s = newSeed(); send({t:'artn', seed:s}); start(s); };
+$('#artNew').onclick = () => { if(online?.seat > 1) return; online && !online.host ? send({t:'artnew'}) : reset(); };   // 새 판은 방장이 정함
+handlers.artnew = () => { if(online?.host) reset(); };
 
 const myTurn = () => G && !G.over && G.phase === 'aim' && G.turn === me();
 const aiTurn = () => G && !G.over && G.phase === 'aim' && !online && G.turn !== me();
@@ -335,7 +336,7 @@ function draw(){
   c.strokeStyle = '#6f9a3a'; c.lineWidth = 5; c.stroke();
   // 궤적
   c.fillStyle = 'rgba(255,255,255,.55)';
-  for(const tr of [...G.trails, ...G.shells.map(s => s.trail)]) for(let j=0; j<tr.length; j+=6){ c.beginPath(); c.arc(tr[j], tr[j+1], 1.6, 0, 7); c.fill(); }
+  for(const tr of [...G.trails.filter(Boolean), ...G.shells.map(s => s.trail)]) for(let j=0; j<tr.length; j+=6){ c.beginPath(); c.arc(tr[j], tr[j+1], 1.6, 0, 7); c.fill(); }
   // 탱크
   for(const i of [1,2]) tankDraw(c, G.tanks[i], i);
   // 내 차례면 조준선

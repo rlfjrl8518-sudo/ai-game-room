@@ -147,7 +147,7 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
         <ellipse cx="42" cy="80" rx="13" ry="12" fill="#d9473b"/><circle cx="38" cy="76" r="3" fill="#fff"/><circle cx="47" cy="76" r="3" fill="#fff"/><circle cx="39" cy="76" r="1.5"/><circle cx="48" cy="75" r="1.5"/>
         <ellipse cx="118" cy="62" rx="13" ry="12" fill="#2f74d0"/><circle cx="113" cy="58" r="3" fill="#fff"/><circle cx="122" cy="58" r="3" fill="#fff"/><circle cx="112" cy="58" r="1.5"/><circle cx="121" cy="58" r="1.5"/>
         <circle cx="96" cy="34" r="7" fill="#fff8e2" stroke="#4a3a20"/><path d="M90 31 q6 4 12 0" stroke="#2f74d0" stroke-width="2" fill="none"/></svg>
-      <div class="t"><b>배구</b><p>말랑이 배구, 점프·스파이크로 11점 선승</p><span class="tag">AI · 2인 · 친구 대전</span></div>
+      <div class="t"><b>배구</b><p>말랑이 배구, 점프·스파이크로 11점 선승</p><span class="tag">AI · 친구 대전</span></div>
     </button>
   </section>
 
@@ -187,8 +187,6 @@ kbd{font:inherit;font-size:12px;background:var(--bg);border:1px solid var(--line
     <aside class="side">
       <div class="score" id="vScore"></div>
       <div class="status" id="vStatus"><div class="who"></div><div class="sub"></div></div>
-      <div class="group"><span class="label">상대</span>
-        <div class="seg" id="vMode"><button data-v="ai" aria-pressed="true">AI</button><button data-v="2p">둘이 한 키보드</button></div></div>
       <div class="group"><span class="label">AI 난이도</span>
         <div class="seg" id="vLevel"><button data-v="0">쉬움</button><button data-v="1" aria-pressed="true">보통</button><button data-v="2">어려움</button></div></div>
       <div class="row"><button class="btn primary" id="vNew">새 경기</button></div>
@@ -292,6 +290,8 @@ addEventListener('keydown', e => {
   keys.add(e.code);
 });
 addEventListener('keyup', e => keys.delete(e.code));
+// 누른 버튼에 포커스가 남으면 Space가 그 버튼을 또 눌러버림 (예: 포격전 충전 중 새 게임)
+document.addEventListener('click', e => e.target.closest('button')?.blur());
 addEventListener('blur', () => keys.clear());
 
 /* ---------- 온라인 (PeerJS: 브라우저끼리 직접 연결, 로그인 없음) ---------- */
@@ -306,6 +306,7 @@ let online = null;
 const send = m => { if(!online) return; if(online.host) online.conns.forEach(c => c && c.open && c.send(m)); else online.conn.send(m); };
 const sendTo = (seat, m) => { const c = online?.host && online.conns[seat]; if(c && c.open) c.send(m); };
 const handlers = {}, mhandlers = {};
+const RELAY = new Set(['move', 'gnew', 'shot', 'anew', 'artm', 'artf']);
 const netMsg = t => { $('#netMsg').innerHTML = t; };
 const netResetAll = () => { gNew(); aNew(); vNew(); NET_RESETS.forEach(f => f()); };
 function netReady(){
@@ -317,7 +318,7 @@ function netReady(){
 // 온라인에서 '내 돌'을 누르면 내가 그 색, 상대(seat 0↔1)는 반대 색으로 바뀌고 모두 새로 시작
 function netSide(v){ if(online.me===v || online.seat > 1) return; online.me = v; online.host ? sendTo(1, {t:'side', you:3-v}) : send({t:'side', you:3-v}); netReady(); }
 handlers.side = m => { online.me = m.you; netReady(); };
-handlers.tab = m => { location.hash = m.v; if(online?.host) send({t:'tab', v:m.v}); };
+mhandlers.tab = m => { location.hash = m.v; if(online?.host) send({t:'tab', v:m.v}); };
 function hostSeats(){   // 자리 다시 매기고 모두에게 알림
   online.conns = [null, ...online.conns.filter(c => c && c.open)];
   online.seats = online.conns.length;
@@ -333,7 +334,12 @@ function hostAttach(conn){
   conn.on('data', m => {
     const from = online ? online.conns.indexOf(conn) : -1; if(from < 1) return;
     m.from = from;
-    if(mhandlers[m.t]) mhandlers[m.t](m); else if(from === 1) handlers[m.t]?.(m);
+    if(mhandlers[m.t]) mhandlers[m.t](m);
+    else if(from === 1){
+      // 2인 턴제 게임의 수는 구경꾼(seat 2·3)에게도 전달
+      if(RELAY.has(m.t)) online.conns.forEach((c, i) => i > 1 && c.open && c.send(m));
+      handlers[m.t]?.(m);
+    }
   });
   conn.on('close', () => {
     if(!online) return;
@@ -389,7 +395,7 @@ function gPlace(i){
   else if(gHist.length === N*N){ gOver = true; gT.d++; tally($('#gTally'), gT); }
   gUpdate();
 }
-handlers.move = m => { if(!gOver && !gb[m.i] && turn() !== human()) gPlace(m.i); };
+handlers.move = m => { if(!gOver && !gb[m.i] && (turn() !== human() || online?.seat > 1)) gPlace(m.i); };
 handlers.gnew = () => gNew();
 // 히든: 주최자만, 대국당 1번, Alt+클릭으로 상대 돌 하나를 망치로 부숨 (양쪽 화면에 연출, 차례는 안 넘어감)
 handlers.gzap = m => gSmash(m.i);
@@ -495,7 +501,8 @@ function gBest(){
 }
 function gAiTurn(){
   gThinking = true; gUpdate();
-  setTimeout(() => { if(online) return; gThinking = false; gPlace(gBest()); }, 350);
+  const h = gHist;   // 그 사이 새 판이 되면 무시
+  setTimeout(() => { if(online || h !== gHist) return; gThinking = false; gPlace(gBest()); }, 350);
 }
 canvas.addEventListener('pointermove', e => { const i = cellAt(e); if(i!==gHover){ gHover = i; gDraw(); } });
 canvas.addEventListener('pointerleave', () => { gHover = -1; gDraw(); });
@@ -505,7 +512,7 @@ canvas.addEventListener('click', e => {
     if(i >= 0 && gb[i] === 3-human()){ gZapped = true; send({t:'gzap', i}); gSmash(i); }
     return;
   }
-  if(gOver || gThinking || turn()!==human()) return;
+  if(gOver || gThinking || turn()!==human() || online?.seat > 1) return;
   const i = cellAt(e); if(i<0 || gb[i]) return;
   gPlace(i);
   if(online) send({t:'move', i}); else if(!gOver) gAiTurn();
@@ -517,8 +524,7 @@ function cellAt(e){
 }
 $('#gNew').onclick = () => { send({t:'gnew'}); gNew(); };
 $('#gUndo').onclick = () => {
-  if(online || gThinking || !gHist.length) return;   // 온라인 대국은 무르기 없음
-  if(gOver){ gOver = false; gWinLine = null; }
+  if(online || gThinking || gOver || !gHist.length) return;   // 온라인·끝난 판은 무르기 없음 (승 부풀리기 방지)
   do { gb[gHist.pop()] = 0; } while(gHist.length && turn()!==human());
   if(turn()!==human()) gAiTurn(); else gUpdate();
 };
@@ -619,7 +625,7 @@ function aSettle(){
 }
 handlers.shot = m => {
   if(aAnim){ aAnim = null; aSettle(); }   // 내 화면 재생이 늦으면 건너뛰고 바로 반영
-  if(!aOver && aTurn !== aHuman()) aShoot(m.i, m.vx, m.vy);
+  if(!aOver && (aTurn !== aHuman() || online?.seat > 1)) aShoot(m.i, m.vx, m.vy);
 };
 handlers.anew = () => aNew();
 // 히든: 주최자만, 대국당 1번, 내 차례에 Alt 누른 채 상대 돌을 당겨 쏘기 (그 샷이 내 차례를 씀).
@@ -646,11 +652,12 @@ function aBest(){
 }
 function aAiTurn(){
   aThinking = true; aUpdate();
-  setTimeout(() => { if(online || aOver) return; aThinking = false; const b = aBest(); aShoot(b.i, b.vx, b.vy); }, 600);
+  const s0 = stones;   // 그 사이 새 판이 되면 무시
+  setTimeout(() => { if(online || aOver || s0 !== stones) return; aThinking = false; const b = aBest(); aShoot(b.i, b.vx, b.vy); }, 600);
 }
 const aPos = e => { const r = aCv.getBoundingClientRect(); return {x:(e.clientX-r.left)/r.width, y:(e.clientY-r.top)/r.width}; };
 aCv.addEventListener('pointerdown', e => {
-  if(aOver || aMoving || aThinking || aTurn !== aHuman()) return;
+  if(aOver || aMoving || aThinking || aTurn !== aHuman() || online?.seat > 1) return;
   const p = aPos(e), ctl = e.altKey && online?.host && !aZapped;
   const i = stones.findIndex(s => s.on && (ctl ? s.c!==aTurn : s.c===aTurn) && (s.x-p.x)**2 + (s.y-p.y)**2 < (R*1.4)**2);
   if(i < 0) return;
@@ -714,7 +721,7 @@ const PSPD = 0.011, JUMP = 0.03, PG = 0.0013, BG = 0.0005, HIT = 0.022, VWIN = 1
 let vp, vb, vScore, vServe, vPause = 0, vAfter = null, vOver, vFlash, vRemote = {}, vAiErr = 0;
 let vLoopOn = false, vLast = 0, vAcc = 0, vFrame = 0, vSent = '';
 const vT = {w:0,l:0,d:0};
-const vLevel = seg($('#vLevel'), ()=>{}), vMode = seg($('#vMode'), () => { if(!online) vNew(); });
+const vLevel = seg($('#vLevel'), ()=>{});
 const vMe = () => online ? online.me : 1;
 
 function vServeReset(){
@@ -722,10 +729,10 @@ function vServeReset(){
   vb = {x: vServe===1 ? .3 : VW-.3, y:.18, vx:0, vy:0, rot:0};
   vPause = 45;   // 공이 서버 머리 위에 잠깐 떠 있다가 떨어짐
 }
-function vNew(){ vScore = [0,0,0]; vServe = 1; vOver = false; vFlash = null; vAfter = null; vServeReset(); vUpdate(); }
+function vNew(){ vSent = ''; vRemote = {}; vScore = [0,0,0]; vServe = 1; vOver = false; vFlash = null; vAfter = null; vServeReset(); vUpdate(); }
 function vEnd(w){
   vOver = true;
-  if(online || vMode()==='ai'){ w===vMe() ? vT.w++ : vT.l++; tally($('#vTally'), vT); }
+  { w===vMe() ? vT.w++ : vT.l++; tally($('#vTally'), vT); }
   vUpdate();
 }
 
@@ -734,7 +741,6 @@ const kLeft = () => kin('KeyA','KeyD','KeyW','KeyF'), kRight = () => kin('ArrowL
 const myKeys = () => { const a = kLeft(), b = kRight(); return {l:a.l||b.l, r:a.r||b.r, u:a.u||b.u, s:a.s||b.s}; };
 function vInputs(){
   if(online) return online.me===1 ? [null, myKeys(), vRemote] : [null, vRemote, myKeys()];
-  if(vMode()==='2p') return [null, kLeft(), kRight()];
   return [null, myKeys(), vAi(2)];
 }
 
@@ -832,15 +838,13 @@ $('#vNew').onclick = () => { if(online && !online.host) send({t:'vnew'}); else v
 
 
 function vUpdate(){
-  const st = $('#vStatus'), me = vMe(), two = !online && vMode()==='2p';
+  const st = $('#vStatus'), me = vMe();
   $('#vScore').innerHTML = `<span>빨강</span>${vScore[1]} : ${vScore[2]}<span>파랑</span>`;
   if(vOver){
     const w = vScore[1] >= VWIN ? 1 : 2;
-    if(two) setStatus(st, `${tName(w)} 승리`, '새 경기를 눌러 다시 해보세요.', tCls(w), true);
-    else if(w===me) setStatus(st, '승리했습니다', `${vScore[1]} : ${vScore[2]}`, tCls(me), true);
+    if(w===me) setStatus(st, '승리했습니다', `${vScore[1]} : ${vScore[2]}`, tCls(me), true);
     else setStatus(st, `${online ? '상대' : 'AI'} 승리`, '새 경기를 눌러 다시 해보세요.', tCls(w));
-  } else if(two) setStatus(st, '둘이 한 키보드', `빨강 W·A·D + F / 파랑 ←↑→ + Enter · ${VWIN}점 먼저`);
-  else setStatus(st, `나는 ${me===1 ? '왼쪽 빨강' : '오른쪽 파랑'}`, `←↑→ 또는 W·A·D 이동·점프, 공중에서 Enter 또는 F = 스파이크 · ${VWIN}점 먼저`, tCls(me));
+  } else setStatus(st, `나는 ${me===1 ? '왼쪽 빨강' : '오른쪽 파랑'}`, `←↑→ 또는 W·A·D 이동·점프, 공중에서 Enter 또는 F = 스파이크 · ${VWIN}점 먼저`, tCls(me));
 }
 function vDraw(){
   if(!vp || vCv.offsetParent===null) return;
@@ -919,7 +923,7 @@ const K = s => s.split(' ').map(k => `<kbd>${k}</kbd>`).join('');
 const HELP = {
   gomoku: ['다섯 개 먼저 이으면 승', [['돌 놓기', '클릭']]],
   alkkagi: ['상대 돌을 판 밖으로 다 쳐내면 승', [['쏘기', '내 돌 끌어당겼다 놓기']]],
-  volley: ['공이 상대 바닥에 닿으면 1점, 11점 먼저', [['이동', K('← →')+' / '+K('A D')], ['점프', K('↑')+' / '+K('W')], ['스파이크', '점프 중 '+K('Enter')+' / '+K('F')]], '둘이 할 땐 빨강 A D W F · 파랑 ← → ↑ Enter'],
+  volley: ['공이 상대 바닥에 닿으면 1점, 11점 먼저', [['이동', K('← →')+' / '+K('A D')], ['점프', K('↑')+' / '+K('W')], ['스파이크', '점프 중 '+K('Enter')+' / '+K('F')]], '↑ 누른 채 스파이크하면 낮고 길게 날아가요'],
   football: ['4번 안에 노란 선 넘기, 엔드존 들어가면 7점', [['이동', K('← ↑ → ↓')], ['패스', K('S')+' (방향키로 받을 사람)'], ['피하기', K('D')], ['태클 (수비)', K('A')], ['선수 바꾸기 (수비)', K('Q')]]],
   spot: ['다른 곳 7개 중 더 많이 찾으면 승', [['찾기', '어느 쪽 그림이든 클릭']], '틀리게 누르면 1.5초 못 눌러요'],
   stork: ['30m 먼저 도착', [['왼다리 · 오른다리', K('A D')+' / '+K('← →')]], '누르면 다리 뻗고, 떼면 디뎌요. 번갈아 톡·톡 (0.3초쯤). 오래 누르거나 막 연타하면 넘어져요'],

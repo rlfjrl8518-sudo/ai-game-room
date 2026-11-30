@@ -6,8 +6,9 @@ const DB_URL = 'https://minimollae-game-default-rtdb.asia-southeast1.firebasedat
 (() => {
   const store = (k, v) => { try { if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} };
   const q = new URLSearchParams(location.search);
-  if(q.get('k')){ store('mm.key', q.get('k')); if(q.get('o')) store('mm.owner', '1'); history.replaceState(null, '', location.pathname + location.hash); }
-  const KEY = store('mm.key'), OWNER = store('mm.owner') === '1';
+  const okKey = k => /^[\w-]{1,40}$/.test(k || '');   // 이상한 열쇠(따옴표·경로 문자)는 받지 않음
+  if(okKey(q.get('k'))){ store('mm.key', q.get('k')); if(q.get('o')) store('mm.owner', '1'); history.replaceState(null, '', location.pathname + location.hash); }
+  const KEY = okKey(store('mm.key')) ? store('mm.key') : null, OWNER = store('mm.owner') === '1';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const gate = html => { $('#gate').hidden = !html; if(html) $('#gate').innerHTML = `<div class="box"><b>미니몰래게임</b>${html}</div>`; };
 
@@ -115,7 +116,7 @@ const DB_URL = 'https://minimollae-game-default-rtdb.asia-southeast1.firebasedat
   function showInvite(){
     const url = 'https://rlfjrl8518-sudo.github.io/ai-game-room/?k=' + KEY;
     netMsg(`이 링크를 보낼 사람에게만 주세요. 열면 닉네임 적고 들어오고, 거기서 바탕화면 아이콘도 만들 수 있어요. 다음부턴 아이콘 누르면 바로 입장.
-      <div class="row" style="margin-top:6px"><input id="inviteUrl" readonly value="${url}" style="flex:1;min-width:0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit">
+      <div class="row" style="margin-top:6px"><input id="inviteUrl" readonly value="${esc(url)}" style="flex:1;min-width:0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit">
       <button class="btn primary" id="copyUrl" style="flex:none;padding:6px 14px">복사</button></div>`);
     const inp = $('#inviteUrl'), btn = $('#copyUrl');
     inp.onfocus = () => inp.select();

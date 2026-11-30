@@ -258,7 +258,7 @@ mhandlers.pka = m => {   // 손님 행동: 자기 차례·사람 자리인지 �
   if(!online?.host || !S || m.from !== S.turn || S.P[m.from].ai) return;
   if(act(S, m.from, {a:m.a, to:+m.to})) tick();
 };
-mhandlers.pknew = () => { if(online?.host) pkNew(); };
+mhandlers.pknew = () => { if(online?.host && (!S || S.over)) pkNew(); };   // 손님은 판이 끝났을 때만 새 판
 
 function doAct(a, to){
   const me = mySeat();
