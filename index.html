@@ -1040,6 +1040,7 @@ const HELP = {
   stork: ['20m 먼저 도착', [['왼다리 · 오른다리', K('A D')+' / '+K('← →')]], '누르면 다리 뻗고, 떼면 디뎌요. 쭉 뻗었을 때 떼기! 덜 뻗으면 뒤로 비틀, 오래 끌면 앞으로 꽈당. 흔들리면(화면이 붉어짐) 좋은 걸음으로 균형 잡기'],
   artillery: ['상대 탱크 체력 0 만들기', [['이동', K('← →')+' (연료만큼)'], ['각도', K('↑ ↓')+' / 마우스'], ['발사', K('Space')+' 꾹 → 떼기'], ['무기', K('1 2 3')]], '바람 보고 쏘세요'],
   poker: ['남의 칩 다 따면 우승', [['내 차례', '폴드 · 체크/콜 · 올인!'], ['금액 정하기', '레이즈 ▾'], ['족보', '내 카드 옆에 떠요']], '모두 올인하면 카드를 한 장씩 펼쳐요'],
+  fighter: ['상대 체력 0 만들면 KO, 3판 2선승', [['이동', K('A D')+' / '+K('← →')], ['점프', K('W')+' / '+K('↑')], ['막기', K('S')+' / '+K('↓')+' 꾹'], ['펀치', K('F')+' / '+K('K')], ['발차기', K('G')+' / '+K('L')], ['필살기', K('H')+' / '+K(';')+' (게이지 가득)']], '체력이 적을수록 게이지가 빨리 차요. 역전 노리기!'],
   tiles: ['내 타일 먼저 다 털면 승', [['내기', '타일 끌어다 놓고 완료'], ['막히면', '💡 힌트'], ['못 내면', '한 장 가져오기']], '같은 숫자 다른 색 3~4장, 또는 같은 색 연속 3장+ · 빠른 판은 첫 등록 합 15'],
 };
 function helpShow(){
@@ -1063,6 +1064,7 @@ document.addEventListener('click', e => { if(!e.target.closest('#install,.instal
 <script src="games/artillery.js"></script>
 <script src="games/poker.js"></script>
 <script src="games/tiles.js"></script>
+<script src="games/fighter.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="lobby.js"></script>
