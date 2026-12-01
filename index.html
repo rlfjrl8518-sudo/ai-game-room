@@ -1263,7 +1263,6 @@ const HELP = {
   alkkagi: ['상대 돌을 판 밖으로 다 쳐내면 승', [['쏘기', '내 돌 끌어당겼다 놓기']], '한 번에 두 개 이상 쳐내면 더블!'],
   volley: ['공이 상대 바닥에 닿으면 1점, 11점 먼저 (10:10부터 2점 차)', [['이동', K('← →')+' / '+K('A D')], ['점프', K('↑')+' / '+K('W')], ['스파이크', '점프 중 '+K('Enter')+' / '+K('F')]], '↑ 누른 채 스파이크하면 낮고 길게 날아가요'],
   football: ['4번 안에 노란 선 넘기, 엔드존 들어가면 7점', [['이동', K('← ↑ → ↓')], ['패스', K('S')+' (노란 고리 = 받을 사람)'], ['피하기', K('D')], ['태클 (수비)', K('A')], ['선수 바꾸기 (수비)', K('Q')]], '1분 30초 경기'],
-  spot: ['다른 곳 7개 중 더 많이 찾으면 승', [['찾기', '어느 쪽 그림이든 클릭·터치']], '틀리게 누르면 1.5초 못 눌러요'],
   stork: ['20m 먼저 도착', [['왼다리 · 오른다리', K('A D')+' / '+K('← →')]], '누르면 다리 뻗고, 떼면 디뎌요. 쭉 뻗었을 때 떼기! 덜 뻗으면 뒤로 비틀, 오래 끌면 앞으로 꽈당. 흔들리면(화면이 붉어짐) 좋은 걸음으로 균형 잡기'],
   artillery: ['상대 탱크 체력 0 만들기', [['이동', K('← →')+' (연료만큼)'], ['각도', K('↑ ↓')+' / 마우스'], ['발사', K('Space')+' 꾹 → 떼기'], ['무기', K('1 2 3')]], '바람 보고 쏘세요 · 선공은 판마다 바뀌어요'],
   poker: ['남의 칩 다 따면 우승', [['내 차례', '폴드 · 체크/콜 · 올인!'], ['금액 정하기', '레이즈 ▾'], ['족보', '내 카드 옆에 떠요']], '모두 올인하면 카드를 한 장씩 펼쳐요'],
@@ -1288,7 +1287,6 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e
 document.addEventListener('click', e => { if(!e.target.closest('#install,.installBtn')) return; installEv?.prompt(); installEv = null; installBtns().forEach(b => b.hidden = true); });
 </script>
 <script src="games/football.js"></script>
-<script src="games/spot.js"></script>
 <script src="games/stork.js"></script>
 <script src="games/artillery.js"></script>
 <script src="games/poker.js"></script>
