@@ -356,6 +356,7 @@ const RELAY = new Set(['move', 'gnew', 'shot', 'anew', 'artm', 'artf']);
 const netMsg = t => { $('#netMsg').innerHTML = t; };
 const netResetAll = () => { gNew(); aNew(); vNew(); NET_RESETS.forEach(f => f()); };
 function netReady(){
+  joining = false;
   const two = online.seat <= 1 ? ` · 2인 게임에선 <b>${online.me===1?'흑·빨강 (선수)':'백·파랑 (후수)'}</b>` : ' · 2인 게임은 구경, 여러 명 게임은 참가';
   netMsg(`<b>친구와 연결됨 · ${online.seats}명</b> · 나는 ${online.host ? '방장' : (online.seat+1) + '번'}${two} · 게임을 고르면 모두 같이 바뀌어요.`);
   for(const el of document.querySelectorAll('.seg[data-side]')) el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v===online.me));
@@ -386,6 +387,7 @@ function hostSeats(){   // 자리 다시 매기고 모두에게 알림
 }
 function hostAttach(conn){
   conn.on('open', () => {
+    if(online && !online.host){ conn.close(); return; }   // 나는 지금 다른 방 손님
     if(!online) online = {host:true, seat:0, seats:1, me:1, conns:[null]};
     if(online.conns.length >= netCap()){ conn.close(); return; }   // 꽉 찼으면 거절
     online.conns.push(conn); hostSeats();
@@ -417,28 +419,34 @@ function guestAttach(conn){
     else (mhandlers[m.t] || handlers[m.t])?.(m);
   });
   conn.on('close', () => {
-    if(!online){ if(!conn.left) netMsg('방이 꽉 찼거나 닫혔어요.'); return; }
+    if(!online){ if(!conn.left){ joining = false; netMsg('방이 꽉 찼거나 닫혔어요.'); } return; }
     if(online.conn === conn) netGone('방장이 나갔어요.');
   });
 }
 // 방 열기(방장): Peer 하나를 열어 두고 그 id를 cb로. 같이 하기 누를 때마다 같은 방으로 부름
-let hostPeer = null, hostId = null, guestPeer = null;
+let hostPeer = null, hostId = null, guestPeer = null, joining = false;
+const hostWait = [];
 function hostOpen(cb){
   if(hostId) return cb(hostId);
-  if(!hostPeer){
-    hostPeer = new Peer();
-    hostPeer.on('connection', hostAttach);
-    hostPeer.on('error', e => netMsg('연결 오류: ' + e.type));
-  }
-  hostPeer.on('open', id => {
-    hostId = id; cb(id);
+  hostWait.push(cb);
+  if(hostPeer) return;
+  const ready = id => {
+    if(hostId) return;
+    hostId = id; hostWait.splice(0).forEach(f => f(id));
     // 우회 연결로 들어오는 손님 받기
     const R = window.lobby?.R; if(!R) return;
     R.child('rj/' + id).on('child_added', s => {
       R.child(`rj/${id}/${s.key}`).onDisconnect().remove();
       const c = fbConn(R, id, s.key, 'up', 'down'); hostAttach(c); c.open = true; c.fire('open');
     });
-  });
+  };
+  const relayOnly = () => ready('r' + Math.random().toString(36).slice(2, 10));
+  hostPeer = new Peer();
+  hostPeer.on('connection', hostAttach);
+  hostPeer.on('open', ready);
+  hostPeer.on('disconnected', () => setTimeout(() => { if(!hostPeer.destroyed && hostPeer.disconnected) hostPeer.reconnect(); }, 2000));
+  hostPeer.on('error', e => { if(!hostId) relayOnly(); });
+  setTimeout(relayOnly, 5000);
 }
 // 우회 연결: 직접 연결(WebRTC)이 막힌 네트워크용. Firebase DB를 우편함처럼 써서 PeerJS 연결과 똑같이 open/send/on/close
 // rooms/열쇠/rj/<방>/<손님id> = 연결 표시(지워지면 끊김), relay/<방>/<손님id>/{up: 손님→방장, down: 방장→손님}
@@ -456,17 +464,21 @@ function fbConn(R, room, id, inBox, outBox){
 // 방 들어가기(손님): 직접 연결 먼저, 5초 안에 안 되면 우회 연결
 function guestJoin(room){
   if(online) return netMsg('이미 다른 사람과 연결돼 있어요.');
+  if(joining) return;
+  joining = true; setTimeout(() => { joining = false; }, 18000);
   netMsg('방에 연결 중…');
-  let conn = null, gone = false;
+  let conn = null, done = false;
   const peer = guestPeer = new Peer();
-  const slow = setTimeout(() => {
-    if(online || gone) return;
+  const toRelay = () => {
+    if(done) return; done = true; clearTimeout(slow);
+    if(online) return;
     if(conn){ conn.left = true; conn.close(); }
     peer.destroy(); if(guestPeer === peer) guestPeer = null;
     relayJoin(room);
-  }, 5000);
-  peer.on('open', () => { conn = peer.connect(room, {reliable:true}); conn.on('open', () => clearTimeout(slow)); guestAttach(conn); });
-  peer.on('error', e => { if(e.type === 'peer-unavailable'){ gone = true; clearTimeout(slow); netMsg('방이 없어요. 부른 사람이 창을 닫았나 봐요.'); } });
+  };
+  const slow = setTimeout(toRelay, 5000);
+  peer.on('open', () => { if(done) return; conn = peer.connect(room, {reliable:true}); conn.on('open', () => { done = true; clearTimeout(slow); }); guestAttach(conn); });
+  peer.on('error', e => { if(e.type === 'peer-unavailable') toRelay(); });   // 방장이 PeerJS 서버와 끊겼을 수도 → 우회로 확인
 }
 function relayJoin(room){
   const R = window.lobby?.R; if(!R) return netMsg('연결이 안 돼요. 새로고침 후 다시 해 주세요.');
@@ -475,7 +487,7 @@ function relayJoin(room){
   reg.onDisconnect().remove(); R.child(`relay/${room}/${id}`).onDisconnect().remove();
   const conn = fbConn(R, room, id, 'down', 'up');
   guestAttach(conn); reg.set(Date.now()); conn.open = true;
-  setTimeout(() => { if(!online && !conn.dead){ conn.left = true; conn.close(); netMsg('방이 없어요. 부른 사람이 창을 닫았나 봐요.'); } }, 12000);
+  setTimeout(() => { joining = false; if(!online && !conn.dead){ conn.left = true; conn.close(); netMsg('방이 없어요. 부른 사람이 창을 닫았나 봐요.'); } }, 12000);
 }
 
 /* ---------- 시작 화면: 🤖 AI랑 / 👥 친구랑 → 설정 → 시작 ---------- */
